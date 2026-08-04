@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "104240356830",
+    "project_id": "aman4india-bitchat",
+    "storage_bucket": "aman4india-bitchat.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:104240356830:android:ee64cac5475ff1b50ed14f",
+        "android_client_info": {
+          "package_name": "com.aman4india.bitchat"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBm_z2vGDw5nMayzSQ0JdKfzdZ4-pTbwik"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

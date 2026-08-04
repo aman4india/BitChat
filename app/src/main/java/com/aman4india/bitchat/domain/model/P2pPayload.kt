@@ -1,0 +1,82 @@
+package com.aman4india.bitchat.domain.model
+
+import org.json.JSONObject
+
+enum class P2pPayloadKind {
+    DIRECT_MESSAGE,
+    DIRECT_MEDIA_FILE_META,
+    GROUP_MESSAGE,
+    DELIVERY_ACK,
+    READ_ACK,
+    PROFILE_SHARE
+}
+
+data class P2pPayloadEnvelope(
+    val kind: P2pPayloadKind,
+    val messageId: String,
+    val senderId: String,
+    val receiverId: String? = null,
+    val groupId: String? = null,
+    val content: String? = null,
+    val displayName: String? = null,
+    val age: Int? = null,
+    val about: String? = null,
+    val profilePictureUri: String? = null,
+    val fileToken: String? = null,
+    val fileName: String? = null,
+    val mimeType: String? = null,
+    val messageType: MessageType = MessageType.TEXT,
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+object P2pPayloadCodec {
+    fun encode(payload: P2pPayloadEnvelope): String {
+        val json = JSONObject()
+            .put("kind", payload.kind.name)
+            .put("messageId", payload.messageId)
+            .put("senderId", payload.senderId)
+            .put("receiverId", payload.receiverId)
+            .put("groupId", payload.groupId)
+            .put("content", payload.content)
+            .put("displayName", payload.displayName)
+            .put("age", payload.age)
+            .put("about", payload.about)
+            .put("profilePictureUri", payload.profilePictureUri)
+            .put("fileToken", payload.fileToken)
+            .put("fileName", payload.fileName)
+            .put("mimeType", payload.mimeType)
+            .put("messageType", payload.messageType.name)
+            .put("timestamp", payload.timestamp)
+        return json.toString()
+    }
+
+    fun decode(raw: String): P2pPayloadEnvelope? {
+        return runCatching {
+            val json = JSONObject(raw)
+            P2pPayloadEnvelope(
+                kind = P2pPayloadKind.valueOf(json.getString("kind")),
+                messageId = json.getString("messageId"),
+                senderId = json.getString("senderId"),
+                receiverId = json.optNullableString("receiverId"),
+                groupId = json.optNullableString("groupId"),
+                content = json.optNullableString("content"),
+                displayName = json.optNullableString("displayName"),
+                age = if (json.isNull("age")) null else json.optInt("age"),
+                about = json.optNullableString("about"),
+                profilePictureUri = json.optNullableString("profilePictureUri"),
+                fileToken = json.optNullableString("fileToken"),
+                fileName = json.optNullableString("fileName"),
+                mimeType = json.optNullableString("mimeType"),
+                messageType = MessageType.valueOf(json.optString("messageType", MessageType.TEXT.name)),
+                timestamp = json.optLong("timestamp", System.currentTimeMillis())
+            )
+        }.getOrNull()
+    }
+}
+
+private fun JSONObject.optNullableString(key: String): String? {
+    if (isNull(key)) return null
+    return optString(key).takeIf { it.isNotBlank() && it != "null" }
+}
+
+
