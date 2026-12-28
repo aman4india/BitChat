@@ -30,13 +30,14 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /** A whole BitChat install, minus the screens, with [FakeRadio] standing in for Nearby. */
-class TestPhone(val name: String, sharesProfile: Boolean = true) {
+class TestPhone(val name: String, sharesProfile: Boolean = true, restartOf: TestPhone? = null) {
     private val context: Context = ApplicationProvider.getApplicationContext()
-    private val db = Room.inMemoryDatabaseBuilder(context, BitChatDatabase::class.java).build()
+    private val db: BitChatDatabase = restartOf?.db ?: Room.inMemoryDatabaseBuilder(context, BitChatDatabase::class.java).build()
 
-    val id = "$name-${UUID.randomUUID()}".take(36)
+    val id: String = restartOf?.id ?: "$name-${UUID.randomUUID()}".take(36)
     val radio = FakeRadio(
         endpointId = "EP-$name",
         endpointName = DiscoveryProfileCodec.encode(
@@ -70,15 +71,21 @@ class FakeRadio(val endpointId: String, private val endpointName: String) : P2pC
     override val connectionState = MutableStateFlow(P2pConnectionState(isAdvertising = true, isDiscovering = true))
     override val discoveredPeers = MutableStateFlow<List<P2pPeer>>(emptyList())
     override val events = MutableSharedFlow<P2pEvent>(extraBufferCapacity = 256)
-    private val inRange = mutableMapOf<String, FakeRadio>()
+    private val inRange = ConcurrentHashMap<String, FakeRadio>()
+
+    /** Messages leave this phone but never arrive, as when a link breaks at the wrong moment. */
+    @Volatile
+    var losesMessages = false
 
     fun meet(other: FakeRadio) {
+        // Both must be reachable before either is told, because phones connect the moment they see each other.
+        inRange[other.endpointId] = other
+        other.inRange[endpointId] = this
         see(other)
         other.see(this)
     }
 
     private fun see(other: FakeRadio) {
-        inRange[other.endpointId] = other
         discoveredPeers.update { it + P2pPeer(other.endpointId, other.endpointName) }
     }
 
@@ -110,6 +117,7 @@ class FakeRadio(val endpointId: String, private val endpointName: String) : P2pC
 
     override suspend fun sendMessage(endpointId: String, message: String): Result<Unit> = runCatching {
         check(endpointId in connectionState.value.connectedPeerIds)
+        if (losesMessages) return@runCatching
         inRange.getValue(endpointId).events.emit(P2pEvent.MessageReceived(this.endpointId, message))
     }
 

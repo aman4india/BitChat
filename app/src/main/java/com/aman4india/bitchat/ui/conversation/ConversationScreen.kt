@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.aman4india.bitchat.domain.model.DeliveryStatus
 import com.aman4india.bitchat.domain.model.MessageType
 import com.aman4india.bitchat.ui.components.Avatar
 import com.aman4india.bitchat.ui.components.BackButton
@@ -126,7 +127,7 @@ fun ConversationScreen(
                 .padding(padding)
         ) {
             if (state.messages != null) {
-                MessageList(state.messages, actions.onRetry)
+                MessageList(state.messages, state.waitingNote(), actions.onRetry)
                 if (state.messages.isEmpty()) CenteredNote(state.blockedReason ?: state.emptyNote())
             } else if (state.blockedReason != null) {
                 CenteredNote(state.blockedReason)
@@ -136,9 +137,16 @@ fun ConversationScreen(
 }
 
 private fun ConversationState.emptyNote(): String = when {
-    isGroup -> "No messages yet. Everyone who is in range will get what you send."
-    link == LinkState.OUT_OF_RANGE -> "$title is out of range. Move closer to start chatting."
+    isGroup -> "No messages yet. People who are away get your messages when they're back in range."
+    link == LinkState.OUT_OF_RANGE -> "$title is out of range. Write now and it will be sent when they're back."
     else -> "Say hello to $title. Messages go straight from your phone to theirs."
+}
+
+/** Explains a waiting message, but only while there is nobody to send it to. */
+private fun ConversationState.waitingNote(): String? = when {
+    link != LinkState.OUT_OF_RANGE -> null
+    isGroup -> "Saved. Sends when a member is back in range."
+    else -> "Saved. Sends when ${title.substringBefore(' ')} is back in range."
 }
 
 @Composable
@@ -197,7 +205,7 @@ private fun CenteredNote(text: String) {
 }
 
 @Composable
-private fun MessageList(messages: List<MessageItem>, onRetry: (String) -> Unit) {
+private fun MessageList(messages: List<MessageItem>, waitingNote: String?, onRetry: (String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -207,6 +215,7 @@ private fun MessageList(messages: List<MessageItem>, onRetry: (String) -> Unit) 
     val awayFromNewest by remember { derivedStateOf { listState.firstVisibleItemIndex > 3 } }
 
     val newest = newestFirst.firstOrNull()
+    val newestWaitingId = newestFirst.firstOrNull { it.isMine && it.status == DeliveryStatus.PENDING }?.id
     LaunchedEffect(newest?.id) {
         if (newest != null && (newest.isMine || !awayFromNewest)) listState.animateScrollToItem(0)
     }
@@ -229,7 +238,8 @@ private fun MessageList(messages: List<MessageItem>, onRetry: (String) -> Unit) 
                         startsRun = startsDay || older?.senderId != message.senderId,
                         endsRun = newer?.senderId != message.senderId || !sameDay(newer.timestamp, message.timestamp),
                         animateArrival = remember { alreadyShown.add(message.id) },
-                        onRetry = { onRetry(message.id) }
+                        onRetry = { onRetry(message.id) },
+                        waitingNote = waitingNote.takeIf { message.id == newestWaitingId }
                     )
                 }
             }

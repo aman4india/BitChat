@@ -57,7 +57,8 @@ fun MessageBubble(
     endsRun: Boolean,
     animateArrival: Boolean,
     onRetry: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    waitingNote: String? = null
 ) {
     val colors = MaterialTheme.bitChat
     val arrival = remember { Animatable(if (animateArrival) 0f else 1f) }
@@ -114,6 +115,16 @@ fun MessageBubble(
                 MessageMeta(message, Modifier.align(Alignment.End))
             }
         }
+        AnimatedVisibility(waitingNote != null) {
+            // Keeps its text while it animates away.
+            val note = remember { waitingNote.orEmpty() }
+            Text(
+                note,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+            )
+        }
         AnimatedVisibility(message.isMine && message.status == DeliveryStatus.FAILED) {
             Text(
                 "Not sent. Tap to try again.",
@@ -169,7 +180,7 @@ fun DeliveryMark(status: DeliveryStatus, modifier: Modifier = Modifier) {
 
 private val DeliveryStatus.label: String
     get() = when (this) {
-        DeliveryStatus.PENDING -> "Sending"
+        DeliveryStatus.PENDING -> "Waiting to send"
         DeliveryStatus.SENT -> "Sent"
         DeliveryStatus.DELIVERED -> "Delivered"
         DeliveryStatus.READ -> "Read"

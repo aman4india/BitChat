@@ -26,7 +26,7 @@ object DatabaseModule {
             BitChatDatabase::class.java,
             "bitchat.db"
         )
-            .addMigrations(BitChatDatabase.MIGRATION_4_5)
+            .addMigrations(*BitChatDatabase.MIGRATIONS)
             .fallbackToDestructiveMigrationFrom(1, 2, 3)
             .build()
     }

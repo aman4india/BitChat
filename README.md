@@ -4,10 +4,10 @@ An Android app for chatting with people around you without internet. Phones find
 
 ## What it does
 
-- **Finds people in range** and shows them on a radar. Tap someone to open a chat; BitChat connects to them.
-- **Direct chats** with pending, sent, delivered and read marks. Messages that could not be delivered are sent again when that person is back in range, or when you tap them.
+- **Finds people in range** and shows them on a radar. BitChat connects to everyone in range at the same time, up to 7 people, and reconnects when someone drops out.
+- **Direct chats** with pending, sent, delivered and read marks. A message for someone who is away is stored on your phone and sent when they are back, even if you closed the app in between.
 - **Photos, videos, audio and files.**
-- **Group chats.** Each member receives the group from someone who already has it while they are in range of each other.
+- **Group chats.** Each member receives the group from someone who already has it while they are in range of each other. Members who were away get your messages when they are back in range of you.
 - **Status.** Text posts that disappear after 24 hours, passed to the people you connect to.
 - **Offline history.** Profile, people, chats and groups are stored on the phone in Room.
 
