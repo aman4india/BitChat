@@ -67,7 +67,9 @@ fun UsersPresenceContent(state: UsersPresenceState, onBack: () -> Unit, onOpenCh
             contentPadding = PaddingValues(bottom = padding.calculateBottomPadding() + 16.dp)
         ) {
             section("In range", state.inRange, onOpenChat)
-            section("Met before", state.outOfRange, onOpenChat)
+            val (met, introduced) = state.outOfRange.partition { it.lastSeen > 0 }
+            section("Met before", met, onOpenChat)
+            section("From your groups", introduced, onOpenChat)
         }
     }
 }
@@ -110,7 +112,7 @@ private fun UserPresenceItem.presence(): String = when (link) {
     LinkState.CONNECTED -> "Connected"
     LinkState.CONNECTING -> "Connecting"
     LinkState.IN_RANGE -> "In range"
-    LinkState.OUT_OF_RANGE -> DateUtils.getRelativeTimeSpanString(
+    LinkState.OUT_OF_RANGE -> if (lastSeen == 0L) "" else DateUtils.getRelativeTimeSpanString(
         lastSeen,
         System.currentTimeMillis(),
         DateUtils.MINUTE_IN_MILLIS,

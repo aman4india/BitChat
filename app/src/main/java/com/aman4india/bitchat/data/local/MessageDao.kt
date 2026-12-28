@@ -8,7 +8,7 @@ import androidx.room.Transaction
 import com.aman4india.bitchat.domain.model.ChatMessage
 import com.aman4india.bitchat.domain.model.DeliveryStatus
 import com.aman4india.bitchat.domain.model.OutboxEntry
-import com.aman4india.bitchat.domain.model.TransportType
+import com.aman4india.bitchat.domain.model.RelayCandidate
 import com.aman4india.bitchat.domain.model.canAdvanceTo
 import kotlinx.coroutines.flow.Flow
 
@@ -64,9 +64,6 @@ interface MessageDao {
         if (current.canAdvanceTo(status)) setStatus(messageId, status)
     }
 
-    @Query("SELECT * FROM messages WHERE senderId = :senderId AND deliveryStatus = :status AND transportType = :transport ORDER BY timestamp ASC")
-    suspend fun getOutgoing(senderId: String, status: DeliveryStatus, transport: TransportType): List<ChatMessage>
-
     // region Outbox
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
@@ -84,6 +81,20 @@ interface MessageDao {
 
     @Query("SELECT EXISTS(SELECT 1 FROM outbox o JOIN messages m ON m.id = o.messageId WHERE o.peerId IN (:peerIds))")
     suspend fun isAnythingWaitingFor(peerIds: List<String>): Boolean
+
+    @Query(
+        """
+        SELECT o.messageId, o.peerId, u.relayKey, u.endpointId FROM outbox o
+        JOIN messages m ON m.id = o.messageId
+        JOIN users u ON u.id = o.peerId
+        WHERE u.relayKey IS NOT NULL AND m.messageType = 'TEXT' AND o.relayedAt < :notRelayedSince
+        ORDER BY m.timestamp ASC
+        """
+    )
+    suspend fun getRelayCandidates(notRelayedSince: Long): List<RelayCandidate>
+
+    @Query("UPDATE outbox SET relayedAt = :now WHERE messageId = :messageId AND peerId = :peerId")
+    suspend fun markRelayed(messageId: String, peerId: String, now: Long)
 
     @Query("DELETE FROM outbox WHERE messageId = :messageId AND peerId = :peerId")
     suspend fun removeFromOutbox(messageId: String, peerId: String)

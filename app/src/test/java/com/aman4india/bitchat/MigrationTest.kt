@@ -45,6 +45,8 @@ class MigrationTest {
         assertEquals(listOf("m3", "m4"), db.messageDao.getWaitingFor("p1").map { it.id })
         assertEquals(listOf("m4"), db.messageDao.getWaitingFor("p2").map { it.id })
         assertEquals(DeliveryStatus.PENDING, db.messageDao.getMessage("m3")?.deliveryStatus)
+        assertEquals(null, db.userDao.getLocalUser()?.relayKey)
+        assertEquals(false, db.seenRelayEventDao.contains("x"))
         db.close()
     }
 

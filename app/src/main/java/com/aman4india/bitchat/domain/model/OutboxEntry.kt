@@ -1,5 +1,6 @@
 package com.aman4india.bitchat.domain.model
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 
 /**
@@ -7,4 +8,12 @@ import androidx.room.Entity
  * and removed only once that person's phone confirms the message arrived.
  */
 @Entity(tableName = "outbox", primaryKeys = ["messageId", "peerId"])
-data class OutboxEntry(val messageId: String, val peerId: String)
+data class OutboxEntry(
+    val messageId: String,
+    val peerId: String,
+    /** When an internet relay last accepted it, or 0. That doesn't mean it was received. */
+    @ColumnInfo(defaultValue = "0") val relayedAt: Long = 0L
+)
+
+/** A text that can go over the internet, because we know the recipient's key. */
+data class RelayCandidate(val messageId: String, val peerId: String, val relayKey: String, val endpointId: String?)

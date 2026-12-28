@@ -32,7 +32,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -116,8 +118,9 @@ fun MessageBubble(
             }
         }
         AnimatedVisibility(waitingNote != null) {
-            // Keeps its text while it animates away.
-            val note = remember { waitingNote.orEmpty() }
+            // Keeps its last text while it animates away.
+            var note by remember { mutableStateOf("") }
+            if (waitingNote != null) note = waitingNote
             Text(
                 note,
                 style = MaterialTheme.typography.labelMedium,

@@ -6,8 +6,8 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.aman4india.bitchat.data.local.BitChatDatabase
 import com.aman4india.bitchat.data.media.MediaStorage
+import com.aman4india.bitchat.data.nostr.KeyPair
 import com.aman4india.bitchat.data.repository.GroupRepositoryImpl
-import com.aman4india.bitchat.data.repository.InternetMessageSync
 import com.aman4india.bitchat.data.repository.MessageRepositoryImpl
 import com.aman4india.bitchat.data.repository.StatusRepositoryImpl
 import com.aman4india.bitchat.data.repository.UserRepositoryImpl
@@ -16,6 +16,8 @@ import com.aman4india.bitchat.domain.model.DEFAULT_DISPLAY_NAME
 import com.aman4india.bitchat.domain.model.DiscoveryProfile
 import com.aman4india.bitchat.domain.model.DiscoveryProfileCodec
 import com.aman4india.bitchat.domain.model.User
+import com.aman4india.bitchat.domain.repository.InternetRelay
+import com.aman4india.bitchat.domain.repository.InternetRelayState
 import com.aman4india.bitchat.domain.repository.P2pConnectionManager
 import com.aman4india.bitchat.domain.repository.P2pConnectionState
 import com.aman4india.bitchat.domain.repository.P2pEvent
@@ -24,6 +26,7 @@ import com.aman4india.bitchat.notifications.BitChatNotificationManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
@@ -32,8 +35,16 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
-/** A whole BitChat install, minus the screens, with [FakeRadio] standing in for Nearby. */
-class TestPhone(val name: String, sharesProfile: Boolean = true, restartOf: TestPhone? = null) {
+/**
+ * A whole BitChat install, minus the screens, with [FakeRadio] standing in for Nearby and [FakeInternet]
+ * for the relays. Without [internet] the phone is offline.
+ */
+class TestPhone(
+    val name: String,
+    sharesProfile: Boolean = true,
+    restartOf: TestPhone? = null,
+    internet: FakeInternet? = null
+) {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val db: BitChatDatabase = restartOf?.db ?: Room.inMemoryDatabaseBuilder(context, BitChatDatabase::class.java).build()
 
@@ -44,13 +55,14 @@ class TestPhone(val name: String, sharesProfile: Boolean = true, restartOf: Test
             if (sharesProfile) DiscoveryProfile(name, 20, "", id) else DiscoveryProfile(DEFAULT_DISPLAY_NAME, null, null)
         )
     )
+    val relay = FakeRelay(internet ?: FakeInternet(), isOnline = internet != null)
     val users = UserRepositoryImpl(db.userDao)
     val groups = GroupRepositoryImpl(db.groupDao)
     val statuses = StatusRepositoryImpl(db.statusDao, db.userDao, radio)
     val media = MediaStorage(context)
     val messages = MessageRepositoryImpl(
         db.messageDao, radio, groups, users, statuses,
-        InternetMessageSync(context, db.messageDao, db.groupDao), media, BitChatNotificationManager(context)
+        relay, media, BitChatNotificationManager(context)
     )
 
     init {
@@ -65,6 +77,35 @@ class TestPhone(val name: String, sharesProfile: Boolean = true, restartOf: Test
     suspend fun groupChat(groupId: String): List<ChatMessage> = messages.getGroupMessages(groupId).first()
     suspend fun knows(other: TestPhone): User? = users.getPeers().first().find { it.id == other.id }
     fun close() = db.close()
+}
+
+/** Keeps everything it was given, like relays do, so phones can fetch it whenever they come online. */
+class FakeInternet {
+    class Item(val from: String, val to: String, val body: String)
+
+    val items = MutableStateFlow<List<Item>>(emptyList())
+}
+
+class FakeRelay(private val internet: FakeInternet, isOnline: Boolean) : InternetRelay {
+    override val state = MutableStateFlow(InternetRelayState(connectedRelays = if (isOnline) 1 else 0))
+    override val publicKey: String = KeyPair.generate().publicHex
+
+    fun goOnline(online: Boolean) = state.update { it.copy(connectedRelays = if (online) 1 else 0) }
+
+    override fun setEnabled(enabled: Boolean) = state.update { it.copy(isEnabled = enabled) }
+
+    override suspend fun run(onMessage: suspend (senderKey: String, body: String) -> Unit) {
+        var next = 0
+        combine(state, internet.items) { state, items -> if (state.isOnline) items else emptyList() }.collect { items ->
+            while (next < items.size) items[next++].let { if (it.to == publicKey) onMessage(it.from, it.body) }
+        }
+    }
+
+    override suspend fun send(recipientKey: String, body: String): Boolean {
+        if (!state.value.isOnline) return false
+        internet.items.update { it + FakeInternet.Item(publicKey, recipientKey, body) }
+        return true
+    }
 }
 
 class FakeRadio(val endpointId: String, private val endpointName: String) : P2pConnectionManager {

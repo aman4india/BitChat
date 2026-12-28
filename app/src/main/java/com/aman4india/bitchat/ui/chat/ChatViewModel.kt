@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aman4india.bitchat.data.media.MediaStorage
 import com.aman4india.bitchat.domain.model.MessageType
+import com.aman4india.bitchat.domain.repository.InternetRelay
 import com.aman4india.bitchat.domain.repository.MessageRepository
 import com.aman4india.bitchat.domain.repository.P2pConnectionManager
 import com.aman4india.bitchat.domain.repository.UserRepository
@@ -38,6 +39,7 @@ class ChatViewModel @Inject constructor(
     private val userRepository: UserRepository,
     private val messageRepository: MessageRepository,
     private val p2pConnectionManager: P2pConnectionManager,
+    private val internetRelay: InternetRelay,
     private val mediaStorage: MediaStorage,
     private val notificationManager: BitChatNotificationManager
 ) : ViewModel() {
@@ -68,9 +70,14 @@ class ChatViewModel @Inject constructor(
     }
 
     private suspend fun followPeer() {
-        combine(userRepository.observePeer(peerId), p2pConnectionManager.connectionState) { peer, connection ->
-            peer to connection.linkTo(peer)
-        }.collect { (peer, link) ->
+        combine(
+            userRepository.observePeer(peerId),
+            p2pConnectionManager.connectionState,
+            internetRelay.state
+        ) { peer, connection, internet ->
+            Triple(peer, connection.linkTo(peer), internet)
+        }.collect { (peer, link, internet) ->
+            val hasKey = peer?.relayKey != null
             peer?.let { currentPeerId.value = it.id }
             _state.update {
                 it.copy(
@@ -79,8 +86,9 @@ class ChatViewModel @Inject constructor(
                         LinkState.CONNECTED -> "Connected"
                         LinkState.CONNECTING -> "Connecting"
                         LinkState.IN_RANGE -> "In range"
-                        LinkState.OUT_OF_RANGE -> "Out of range"
+                        LinkState.OUT_OF_RANGE -> if (hasKey && internet.isOnline) "Over the internet" else "Out of range"
                     },
+                    canUseInternet = hasKey && internet.isEnabled,
                     link = link
                 )
             }

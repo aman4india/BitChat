@@ -1,7 +1,9 @@
 package com.aman4india.bitchat.data.repository
 
 import com.aman4india.bitchat.data.local.UserDao
+import com.aman4india.bitchat.data.nostr.isPublicKey
 import com.aman4india.bitchat.domain.model.DEFAULT_DISPLAY_NAME
+import com.aman4india.bitchat.domain.model.Introduction
 import com.aman4india.bitchat.domain.model.User
 import com.aman4india.bitchat.domain.repository.UserRepository
 import kotlinx.coroutines.flow.Flow
@@ -78,6 +80,31 @@ class UserRepositoryImpl @Inject constructor(
         merged
     }
 
+    override suspend fun saveRelayKey(peerId: String, key: String) {
+        if (isPublicKey(key)) userDao.setKeyFromOwner(peerId, key)
+    }
+
+    override suspend fun introduce(people: List<Introduction>) = identityMutex.withLock {
+        people.filter { it.id.isNotBlank() && isPublicKey(it.relayKey) }.forEach { person ->
+            if (userDao.getUserById(person.id) != null) {
+                userDao.setKeyFromGroup(person.id, person.relayKey)
+            } else {
+                userDao.upsertUser(
+                    User(
+                        id = person.id,
+                        name = person.name.take(MAX_NAME_LENGTH).ifBlank { DEFAULT_DISPLAY_NAME },
+                        age = 0,
+                        about = "",
+                        profilePictureUri = null,
+                        shareProfileDuringDiscovery = false,
+                        lastSeen = 0L,
+                        relayKey = person.relayKey
+                    )
+                )
+            }
+        }
+    }
+
     override suspend fun handlePeerOutOfRange(endpointId: String) = identityMutex.withLock {
         if (endpointId.isBlank()) return
         // Someone who never identified themselves cannot be reached again under this endpoint id.
@@ -92,5 +119,9 @@ class UserRepositoryImpl @Inject constructor(
 
     override suspend fun deletePeer(userId: String) {
         userDao.deletePeerById(userId)
+    }
+
+    private companion object {
+        const val MAX_NAME_LENGTH = 40
     }
 }

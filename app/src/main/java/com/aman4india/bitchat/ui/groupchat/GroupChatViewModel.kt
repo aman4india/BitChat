@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.aman4india.bitchat.data.media.MediaStorage
 import com.aman4india.bitchat.domain.model.MessageType
 import com.aman4india.bitchat.domain.repository.GroupRepository
+import com.aman4india.bitchat.domain.repository.InternetRelay
 import com.aman4india.bitchat.domain.repository.MessageRepository
 import com.aman4india.bitchat.domain.repository.P2pConnectionManager
 import com.aman4india.bitchat.domain.repository.UserRepository
@@ -35,6 +36,7 @@ class GroupChatViewModel @Inject constructor(
     private val messageRepository: MessageRepository,
     private val groupRepository: GroupRepository,
     private val p2pConnectionManager: P2pConnectionManager,
+    private val internetRelay: InternetRelay,
     private val mediaStorage: MediaStorage,
     private val notificationManager: BitChatNotificationManager
 ) : ViewModel() {
@@ -69,14 +71,15 @@ class GroupChatViewModel @Inject constructor(
             groupRepository.observeGroup(groupId),
             groupRepository.observeGroupMemberIds(groupId),
             userRepository.getPeers(),
-            p2pConnectionManager.connectionState
-        ) { group, ids, peers, connection ->
+            combine(p2pConnectionManager.connectionState, internetRelay.state, ::Pair)
+        ) { group, ids, peers, (connection, internet) ->
             memberIds = ids.toSet()
             _members.value = peers.map { GroupMemberItem(it.id, it.name, it.about, it.id in memberIds) }
 
             val others = peers.filter { it.id in memberIds }
             val connected = others.count { connection.linkTo(it) == LinkState.CONNECTED }
             val inRange = others.count { it.endpointId != null }
+            val hasKeys = others.any { it.relayKey != null }
             val belongs = group != null && localUserId in memberIds
             _state.update {
                 it.copy(
@@ -84,8 +87,10 @@ class GroupChatViewModel @Inject constructor(
                     subtitle = when {
                         connected > 0 -> "${ids.size} members, $connected connected"
                         inRange > 0 -> "${ids.size} members, $inRange in range"
+                        hasKeys && internet.isOnline -> "${ids.size} members, over the internet"
                         else -> "${ids.size} members, no one in range"
                     },
+                    canUseInternet = hasKeys && internet.isEnabled,
                     link = when {
                         connected > 0 -> LinkState.CONNECTED
                         others.any { peer -> connection.linkTo(peer) == LinkState.CONNECTING } -> LinkState.CONNECTING
