@@ -6,7 +6,10 @@ import com.aman4india.bitchat.domain.model.SeenRelayEvent
 import com.aman4india.bitchat.domain.repository.InternetRelay
 import com.aman4india.bitchat.domain.repository.InternetRelayState
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.coroutineScope
@@ -21,6 +24,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -52,6 +56,7 @@ class NostrRelayPool(
 
     // The same message arrives from every relay, but must be handled only once.
     private val handling = Mutex()
+    private val deliveries = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun setEnabled(enabled: Boolean) {
         identity.internetEnabled = enabled
@@ -73,24 +78,22 @@ class NostrRelayPool(
         val event = runCatching { GiftWrap.wrap(body, identity.keys, recipientKey) }
             .onFailure { Log.w(TAG, "Can't encrypt this message", it) }
             .getOrNull() ?: return false
-        return coroutineScope {
-            val answers = Channel<Boolean>(open.size)
-            val sending = open.map { relay -> launch(start = CoroutineStart.UNDISPATCHED) { answers.send(relay.publish(event)) } }
-            var accepted = false
-            var waitingFor = open.size
-            while (!accepted && waitingFor-- > 0) accepted = answers.receive()
-            // The event is already on its way to the slower relays; only stop waiting for their answer.
-            sending.forEach { it.cancel() }
-            accepted
-        }
+        val answers = Channel<Boolean>(open.size)
+        open.forEach { relay -> deliveries.launch { answers.send(relay.publish(event)) } }
+        // One is enough to go on. The others finish on their own, as some still have to log in first.
+        repeat(open.size) { if (answers.receive()) return true }
+        return false
     }
 
     private suspend fun receive(event: NostrEvent, onMessage: suspend (String, String) -> Unit) = handling.withLock {
         if (seenEvents.contains(event.id)) return@withLock
         // An unverified id can't be marked as seen: a forged copy would block the real message.
         if (!event.isAuthentic()) return@withLock
-        GiftWrap.open(event, identity.keys)?.let { onMessage(it.senderKey, it.content) }
-        seenEvents.insert(SeenRelayEvent(event.id, System.currentTimeMillis()))
+        // Finished once started, or the message would be handled again next time.
+        withContext(NonCancellable) {
+            GiftWrap.open(event, identity.keys)?.let { onMessage(it.senderKey, it.content) }
+            seenEvents.insert(SeenRelayEvent(event.id, System.currentTimeMillis()))
+        }
     }
 
     private inner class Relay(private val url: String) {

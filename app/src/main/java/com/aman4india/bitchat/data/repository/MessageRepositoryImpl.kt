@@ -15,6 +15,7 @@ import com.aman4india.bitchat.domain.model.MessageType
 import com.aman4india.bitchat.domain.model.P2pPayloadCodec
 import com.aman4india.bitchat.domain.model.P2pPayloadEnvelope
 import com.aman4india.bitchat.domain.model.P2pPayloadKind
+import com.aman4india.bitchat.domain.model.RemoteCandidate
 import com.aman4india.bitchat.domain.model.Status
 import com.aman4india.bitchat.domain.model.TransportType
 import com.aman4india.bitchat.domain.model.User
@@ -53,7 +54,7 @@ import javax.inject.Singleton
 /**
  * Stores conversations and speaks the BitChat protocol: identity, messages, receipts, group membership
  * and statuses. People in range are reached directly. Texts, receipts and group changes for everyone
- * else go through [InternetRelay].
+ * else go through [InternetRelay] and [MessageBridge].
  */
 @Singleton
 class MessageRepositoryImpl @Inject constructor(
@@ -63,6 +64,7 @@ class MessageRepositoryImpl @Inject constructor(
     private val userRepository: UserRepository,
     private val statusRepository: StatusRepository,
     private val internetRelay: InternetRelay,
+    private val bridge: MessageBridge,
     private val mediaStorage: MediaStorage,
     private val notificationManager: BitChatNotificationManager
 ) : MessageRepository {
@@ -78,6 +80,7 @@ class MessageRepositoryImpl @Inject constructor(
     /** Messages handed to a link, and whether they left. Stops one message being sent twice at once. */
     private val sentOnLink = ConcurrentHashMap<SendKey, Boolean>()
     private val relayRequests = Channel<Unit>(Channel.CONFLATED)
+    private val bridgeRequests = Channel<Unit>(Channel.CONFLATED)
     private val expectedFiles = ConcurrentHashMap<String, P2pPayloadEnvelope>()
 
     override fun getDirectMessages(userId: String, peerId: String): Flow<List<ChatMessage>> =
@@ -106,9 +109,11 @@ class MessageRepositoryImpl @Inject constructor(
             launch { trackPeersInRange(localUserId) }
             launch { AutoConnector(p2pConnectionManager, localUserId, ::hasWaitingMessages).run() }
             launch { retryRegularly() }
-            launch { internetRelay.run { senderKey, body -> handleRelayed(localUserId, senderKey, body) } }
+            launch { internetRelay.run { senderKey, body -> handleRemote(localUserId, senderKey, body, TransportType.INTERNET) } }
             launch { internetRelay.state.collect { relayRequests.trySend(Unit) } }
             launch { for (request in relayRequests) relayWaiting() }
+            launch { for (request in bridgeRequests) bridgeWaiting() }
+            launch { bridge.run(localUserId) }
         }
     }
 
@@ -157,24 +162,44 @@ class MessageRepositoryImpl @Inject constructor(
         recipients.forEach { peerId ->
             scope.launch {
                 userRepository.findPeer(peerId)?.endpointId?.let { sendWaiting(it) }
-                relayRequests.trySend(Unit)
+                sendAround()
             }
         }
+    }
+
+    /** Looks for texts that can't go directly and sends them over the internet and through people nearby. */
+    private fun sendAround() {
+        relayRequests.trySend(Unit)
+        bridgeRequests.trySend(Unit)
+    }
+
+    private suspend fun textsForPeopleAway(): List<RemoteCandidate> = messageDao.getRemoteCandidates().filter {
+        val links = p2pConnectionManager.connectionState.value
+        it.endpointId !in links.connectedPeerIds && it.endpointId !in links.connectingPeerIds
     }
 
     /** Sends waiting texts over the internet to people we aren't directly connected to. */
     private suspend fun relayWaiting() {
         if (!internetRelay.state.value.isOnline) return
         // Relays may drop a message, so one that was never confirmed is sent again after a while.
-        val candidates = messageDao.getRelayCandidates(notRelayedSince = System.currentTimeMillis() - RELAY_AGAIN_MS)
-        for (candidate in candidates) {
-            val links = p2pConnectionManager.connectionState.value
-            if (candidate.endpointId in links.connectedPeerIds || candidate.endpointId in links.connectingPeerIds) continue
+        for (candidate in textsForPeopleAway()) {
+            if (candidate.relayedAt > System.currentTimeMillis() - RELAY_AGAIN_MS) continue
             val message = messageDao.getMessage(candidate.messageId) ?: continue
             val body = envelopeFor(message, candidate.peerId) ?: continue
             if (!internetRelay.send(candidate.relayKey, P2pPayloadCodec.encode(body))) continue
             messageDao.markRelayed(message.id, candidate.peerId, System.currentTimeMillis())
             messageDao.advanceStatus(message.id, DeliveryStatus.SENT)
+        }
+    }
+
+    /** Leaves waiting texts with the bridge, which hands them to whoever is or comes nearby. */
+    private suspend fun bridgeWaiting() {
+        for (candidate in textsForPeopleAway()) {
+            if (candidate.bridgedAt > System.currentTimeMillis() - MessageBridge.CARRY_MS) continue
+            val message = messageDao.getMessage(candidate.messageId) ?: continue
+            val body = envelopeFor(message, candidate.peerId) ?: continue
+            messageDao.markBridged(message.id, candidate.peerId, System.currentTimeMillis())
+            bridge.post(candidate.relayKey, P2pPayloadCodec.encode(body), message.id)
         }
     }
 
@@ -253,7 +278,8 @@ class MessageRepositoryImpl @Inject constructor(
             p2pConnectionManager.connectionState.value.connectedPeerIds.forEach { endpointId ->
                 scope.launch { sendWaiting(endpointId) }
             }
-            relayRequests.trySend(Unit)
+            sendAround()
+            bridge.wake()
         }
     }
 
@@ -318,7 +344,7 @@ class MessageRepositoryImpl @Inject constructor(
             if (gone.isNotEmpty()) {
                 messageDao.failUnreachable(localUserId)
                 messageDao.cleanOutbox()
-                relayRequests.trySend(Unit)
+                sendAround()
             }
             names.filter { (endpointId, name) -> known[endpointId] != name }.forEach { (endpointId, name) ->
                 val profile = DiscoveryProfileCodec.decode(name)
@@ -341,6 +367,7 @@ class MessageRepositoryImpl @Inject constructor(
                 is P2pEvent.Connected -> {
                     // Whatever left on an earlier link without being confirmed has to go again.
                     sentOnLink.entries.removeIf { it.key.endpointId == event.endpointId && it.value }
+                    bridge.onConnected(event.endpointId)
                     sendIdentity(event.endpointId)
                     scope.launch { sendWaiting(event.endpointId) }
                 }
@@ -403,6 +430,9 @@ class MessageRepositoryImpl @Inject constructor(
             }
 
             P2pPayloadKind.GROUP_SYNC -> handleGroupSync(payload)
+            P2pPayloadKind.BRIDGE -> bridge.accept(event.endpointId, payload) { senderKey, body ->
+                handleRemote(localUserId, senderKey, body, TransportType.BRIDGE)
+            }
             P2pPayloadKind.STATUS -> {
                 identify(event.endpointId, payload)
                 statusRepository.receive(
@@ -413,23 +443,29 @@ class MessageRepositoryImpl @Inject constructor(
     }
 
     /** [senderKey] is proven by the encryption; everything in [body] is only what the sender claims. */
-    private suspend fun handleRelayed(localUserId: String, senderKey: String, body: String) {
+    private suspend fun handleRemote(
+        localUserId: String,
+        senderKey: String,
+        body: String,
+        transport: TransportType
+    ) {
         val payload = P2pPayloadCodec.decode(body) ?: return
         val sender = userRepository.findPeer(payload.senderId)
         if (sender == null || sender.id != payload.senderId || sender.relayKey != senderKey) {
-            P2pTraceLogger.warn("relayed_from_stranger", "kind=${payload.kind}")
+            P2pTraceLogger.warn("remote_from_stranger", "kind=${payload.kind} transport=$transport")
             return
         }
         when (payload.kind) {
             P2pPayloadKind.DIRECT_MESSAGE, P2pPayloadKind.GROUP_MESSAGE ->
                 if (payload.messageType == MessageType.TEXT) {
-                    acceptMessage(localUserId, payload, payload.content.orEmpty(), TransportType.INTERNET)
+                    acceptMessage(localUserId, payload, payload.content.orEmpty(), transport)
                 }
             P2pPayloadKind.DELIVERY_ACK -> handleReceipt(localUserId, payload, DeliveryStatus.DELIVERED)
             P2pPayloadKind.READ_ACK -> handleReceipt(localUserId, payload, DeliveryStatus.READ)
             P2pPayloadKind.GROUP_SYNC -> handleGroupSync(payload)
             // Identity is only accepted in person, and files and statuses only travel directly.
-            P2pPayloadKind.PROFILE_SHARE, P2pPayloadKind.DIRECT_MEDIA_FILE_META, P2pPayloadKind.STATUS -> Unit
+            P2pPayloadKind.PROFILE_SHARE, P2pPayloadKind.DIRECT_MEDIA_FILE_META, P2pPayloadKind.STATUS,
+            P2pPayloadKind.BRIDGE -> Unit
         }
     }
 
@@ -480,7 +516,7 @@ class MessageRepositoryImpl @Inject constructor(
                 groupId = groupId
             )
         )
-        sendReceipt(payload.senderId, localUserId, payload.messageId, P2pPayloadKind.DELIVERY_ACK)
+        sendReceipt(payload.senderId, localUserId, payload.messageId, P2pPayloadKind.DELIVERY_ACK, transport)
     }
 
     private suspend fun isGroupMessageForUs(
@@ -522,19 +558,31 @@ class MessageRepositoryImpl @Inject constructor(
         if (message.groupId == null && message.receiverId == payload.senderId) messageDao.advanceStatus(message.id, status)
     }
 
-    private fun sendReceipt(peerId: String, localUserId: String, messageId: String, kind: P2pPayloadKind) {
+    /** [arrivedBy] is how the message came, and so a way that is known to work. */
+    private fun sendReceipt(
+        peerId: String,
+        localUserId: String,
+        messageId: String,
+        kind: P2pPayloadKind,
+        arrivedBy: TransportType
+    ) {
         scope.launch {
-            sendByAnyRoute(peerId, P2pPayloadEnvelope(kind = kind, messageId = messageId, senderId = localUserId))
+            sendByAnyRoute(
+                peerId,
+                P2pPayloadEnvelope(kind = kind, messageId = messageId, senderId = localUserId),
+                alsoBridge = arrivedBy == TransportType.BRIDGE
+            )
         }
     }
 
-    /** Directly if there is a link, otherwise over the internet if we know their key. */
-    private suspend fun sendByAnyRoute(peerId: String, payload: P2pPayloadEnvelope): Boolean {
-        val peer = userRepository.findPeer(peerId) ?: return false
+    /** Directly if there is a link, otherwise over the internet or through people nearby if we know their key. */
+    private suspend fun sendByAnyRoute(peerId: String, payload: P2pPayloadEnvelope, alsoBridge: Boolean = false) {
+        val peer = userRepository.findPeer(peerId) ?: return
         val body = P2pPayloadCodec.encode(payload)
         val link = peer.endpointId?.takeIf { it in p2pConnectionManager.connectionState.value.connectedPeerIds }
-        if (link != null && p2pConnectionManager.sendMessage(link, body).isSuccess) return true
-        return peer.relayKey?.let { internetRelay.send(it, body) } ?: false
+        if (link != null && p2pConnectionManager.sendMessage(link, body).isSuccess) return
+        val key = peer.relayKey ?: return
+        if (!internetRelay.send(key, body) || alsoBridge) bridge.post(key, body)
     }
 
     /** Everything that had to wait until this person was back in range. */
@@ -547,6 +595,7 @@ class MessageRepositoryImpl @Inject constructor(
             }
             statusRepository.shareWith(endpointId)
             sendWaiting(endpointId)
+            bridge.wake()
         }
     }
 
@@ -561,7 +610,7 @@ class MessageRepositoryImpl @Inject constructor(
         unread.forEach { message ->
             if (!message.deliveryStatus.canAdvanceTo(DeliveryStatus.READ)) return@forEach
             messageDao.setStatus(message.id, DeliveryStatus.READ)
-            sendReceipt(message.senderId, localUserId, message.id, P2pPayloadKind.READ_ACK)
+            sendReceipt(message.senderId, localUserId, message.id, P2pPayloadKind.READ_ACK, message.transportType)
         }
     }
 

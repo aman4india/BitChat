@@ -139,16 +139,20 @@ fun ConversationScreen(
 private fun ConversationState.emptyNote(): String = when {
     isGroup -> "No messages yet. People who are away get your messages when they can be reached."
     link != LinkState.OUT_OF_RANGE -> "Say hello to $title. Messages go straight from your phone to theirs."
-    canUseInternet -> "$title is out of range. Texts go over the internet, encrypted so only the two of you can read them."
+    canUseInternet -> "$title is out of range. Texts go over the internet or through people nearby, encrypted so only the two of you can read them."
+    canUseBridge -> "$title is out of range. People nearby pass your texts on, encrypted so only the two of you can read them."
     else -> "$title is out of range. Write now and it will be sent when they're back."
 }
 
 /** Explains a waiting message, but only while there is nobody to send it to. */
 private fun ConversationState.waitingNote(type: MessageType): String? {
     if (link != LinkState.OUT_OF_RANGE) return null
+    if (canUseBridge && type == MessageType.TEXT) {
+        val online = if (canUseInternet) "you're online or " else ""
+        return "Saved. Sends when ${online}someone in range can pass it on."
+    }
     val who = if (isGroup) "a member" else title.substringBefore(' ')
-    val online = if (canUseInternet && type == MessageType.TEXT) "you're online or " else ""
-    return "Saved. Sends when $online$who is back in range."
+    return "Saved. Sends when $who is back in range."
 }
 
 @Composable

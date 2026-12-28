@@ -15,6 +15,8 @@ data class ConversationState(
     val isGroup: Boolean = false,
     /** Whether texts can reach the other side over the internet when they are out of range. */
     val canUseInternet: Boolean = false,
+    /** Whether people nearby can carry texts to them, which takes their key. */
+    val canUseBridge: Boolean = false,
     /** Null until loaded, so an empty chat can be told apart from one still loading. */
     val messages: List<MessageItem>? = null,
     val input: String = "",

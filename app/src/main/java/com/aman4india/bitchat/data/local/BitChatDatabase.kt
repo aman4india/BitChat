@@ -4,6 +4,7 @@ import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.aman4india.bitchat.domain.model.CarriedMessage
 import com.aman4india.bitchat.domain.model.ChatGroup
 import com.aman4india.bitchat.domain.model.ChatMessage
 import com.aman4india.bitchat.domain.model.GroupMemberCrossRef
@@ -15,9 +16,9 @@ import com.aman4india.bitchat.domain.model.User
 @Database(
     entities = [
         User::class, ChatMessage::class, ChatGroup::class, GroupMemberCrossRef::class, Status::class,
-        OutboxEntry::class, SeenRelayEvent::class
+        OutboxEntry::class, SeenRelayEvent::class, CarriedMessage::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class BitChatDatabase : RoomDatabase() {
@@ -26,6 +27,7 @@ abstract class BitChatDatabase : RoomDatabase() {
     abstract val groupDao: GroupDao
     abstract val statusDao: StatusDao
     abstract val seenRelayEventDao: SeenRelayEventDao
+    abstract val carriedMessageDao: CarriedMessageDao
 
     companion object {
         val MIGRATION_4_5 = object : Migration(4, 5) {
@@ -73,6 +75,18 @@ abstract class BitChatDatabase : RoomDatabase() {
             }
         }
 
-        val MIGRATIONS = arrayOf(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `carried_messages` (`eventId` TEXT NOT NULL, " +
+                        "`recipientKey` TEXT NOT NULL, `event` TEXT NOT NULL, `hops` INTEGER NOT NULL, " +
+                        "`expiresAt` INTEGER NOT NULL, `receivedAt` INTEGER NOT NULL, `messageId` TEXT, " +
+                        "PRIMARY KEY(`eventId`))"
+                )
+                db.execSQL("ALTER TABLE `outbox` ADD COLUMN `bridgedAt` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        val MIGRATIONS = arrayOf(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
     }
 }

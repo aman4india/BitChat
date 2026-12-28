@@ -217,10 +217,10 @@ class ScreensTest {
         settle()
         compose.onNodeWithText("Saved. Sends when Priya is back in range.").assertIsDisplayed()
         shot("chat-waiting")
-        state = state.copy(canUseInternet = true, subtitle = "Over the internet")
+        state = state.copy(canUseInternet = true, canUseBridge = true, subtitle = "Over the internet")
         settle()
         shot("chat-internet")
-        compose.onNodeWithText("Saved. Sends when you're online or Priya is back in range.").assertIsDisplayed()
+        compose.onNodeWithText("Saved. Sends when you're online or someone in range can pass it on.").assertIsDisplayed()
     }
 
     @Test
