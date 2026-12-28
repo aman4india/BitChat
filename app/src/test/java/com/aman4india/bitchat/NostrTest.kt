@@ -167,6 +167,27 @@ class NostrTest {
     }
 
     @Test
+    fun `a check replaces a connection that died quietly, and leaves a good one alone`() = runBlocking<Unit> {
+        MiniRelay().use { relay ->
+            val aman = phone("aman3", relay)
+            val job = launch(Dispatchers.IO) { aman.run() }
+            eventually("online") { aman.pool.state.value.isOnline }
+            aman.pool.refresh()
+            assertEquals(1, relay.connections)
+
+            relay.isDead = true
+            relay.stored += GiftWrap.wrap("While asleep", KeyPair.generate(), aman.pool.publicKey).toJson()
+            aman.pool.refresh()
+            relay.isDead = false
+            assertEquals("While asleep", eventually("arrival") { aman.received }.single().second)
+            assertEquals(2, relay.connections)
+            job.cancel()
+            job.join()
+            aman.close()
+        }
+    }
+
+    @Test
     fun `a relay that refuses or talks nonsense does no harm`() = runBlocking<Unit> {
         MiniRelay(refuses = true).use { bad ->
             MiniRelay().use { good ->
@@ -208,6 +229,13 @@ class NostrTestPhone(name: String, relays: List<String>, before: NostrTestPhone?
 /** Speaks just enough of the relay protocol, over a real WebSocket. */
 class MiniRelay(private val needsLogin: Boolean = false, private val refuses: Boolean = false) : AutoCloseable {
     val stored = CopyOnWriteArrayList<JSONObject>()
+
+    /** Leaves connections open but no longer reacts, like a link that broke while the phone slept. */
+    @Volatile
+    var isDead = false
+
+    @Volatile
+    var connections = 0
     private val clients = CopyOnWriteArrayList<Client>()
     private val server = MockWebServer().apply {
         dispatcher = object : Dispatcher() {
@@ -229,6 +257,7 @@ class MiniRelay(private val needsLogin: Boolean = false, private val refuses: Bo
         override fun onOpen(webSocket: WebSocket, response: Response) {
             socket = webSocket
             clients += this
+            connections++
             if (needsLogin) webSocket.send("""["AUTH","challenge-1"]""")
         }
 
@@ -242,9 +271,14 @@ class MiniRelay(private val needsLogin: Boolean = false, private val refuses: Bo
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
+            if (isDead) return
             val message = JSONArray(text)
             when (message.getString(0)) {
                 "REQ" -> {
+                    if (message.getString(1) == "probe") {
+                        webSocket.send("""["EOSE","probe"]""")
+                        return
+                    }
                     if (needsLogin && user == null) {
                         webSocket.send("""["CLOSED","inbox","auth-required: log in first"]""")
                         return
@@ -280,7 +314,7 @@ class MiniRelay(private val needsLogin: Boolean = false, private val refuses: Bo
 
         fun offer(event: JSONObject) {
             val to = event.getJSONArray("tags").getJSONArray(0).getString(1)
-            if (to == inbox) socket?.send(JSONArray(listOf("EVENT", "inbox", event)).toString())
+            if (to == inbox && !isDead) socket?.send(JSONArray(listOf("EVENT", "inbox", event)).toString())
         }
     }
 }

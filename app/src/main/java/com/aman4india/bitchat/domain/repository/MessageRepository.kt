@@ -11,6 +11,7 @@ interface MessageRepository {
     fun getLatestMessages(userId: String): Flow<List<ChatMessage>>
     fun getUnreadCounts(userId: String): Flow<List<UnreadCount>>
     fun startSync(localUserId: String)
+    fun stopSync()
 
     /** [content] is the text, or the URI of a file held by MediaStorage. */
     suspend fun sendDirect(peerId: String, content: String, type: MessageType)

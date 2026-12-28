@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.rememberNavController
+import com.aman4india.bitchat.background.ConnectionKeeper
 import com.aman4india.bitchat.notifications.BitChatNotificationManager
 import com.aman4india.bitchat.ui.navigation.AppStartViewModel
 import com.aman4india.bitchat.ui.navigation.BitChatNavGraph
@@ -22,9 +23,12 @@ import com.aman4india.bitchat.ui.navigation.Screen
 import com.aman4india.bitchat.ui.theme.BitChatTheme
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.MutableStateFlow
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    @Inject lateinit var connectionKeeper: ConnectionKeeper
+
     private val pendingRoute = MutableStateFlow<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -53,6 +57,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        connectionKeeper.onScreen(true)
+    }
+
+    override fun onStop() {
+        connectionKeeper.onScreen(false)
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {

@@ -36,6 +36,7 @@ import com.aman4india.bitchat.ui.profile.ProfileActions
 import com.aman4india.bitchat.ui.profile.ProfileContent
 import com.aman4india.bitchat.ui.profile.ProfileState
 import com.aman4india.bitchat.ui.settings.InternetDelivery
+import com.aman4india.bitchat.ui.settings.RunInBackground
 import com.aman4india.bitchat.ui.status.StatusContent
 import com.aman4india.bitchat.ui.status.StatusState
 import com.aman4india.bitchat.ui.status.StatusThread
@@ -232,6 +233,18 @@ class ScreensTest {
         compose.onNodeWithText("Reach people out of range", substring = true).performClick()
         settle()
         compose.onNodeWithText("Off. Messages wait until people are in range.", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `background mode explains battery limits`() {
+        var enabled by mutableStateOf(true)
+        show { Surface { RunInBackground(enabled, batteryRestricted = true) { enabled = it } } }
+        compose.onNodeWithText("Open app settings").assertIsDisplayed()
+        shot("background")
+        compose.onNodeWithText("Keep BitChat running", substring = true).performClick()
+        settle()
+        compose.onNodeWithText("Off. BitChat disconnects", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Open app settings").assertDoesNotExist()
     }
 
     @Test
