@@ -5,6 +5,7 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.aman4india.bitchat.data.local.BitChatDatabase
+import com.aman4india.bitchat.domain.model.DeliveryStatus
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -29,15 +30,21 @@ class MigrationTest {
                 arrayOf("data:image/png;base64," + "A".repeat(3_000_000))
             )
             old.execSQL("INSERT INTO chat_groups VALUES ('g1', 'Trek', 'me', 1)")
+            old.execSQL("INSERT INTO group_members VALUES ('g1', 'me'), ('g1', 'p1'), ('g1', 'p2')")
+            old.execSQL("INSERT INTO messages VALUES ('m3', 'me', 'p1', 'Unsent', 3, 'TEXT', 'FAILED', 'P2P', 0, NULL)")
+            old.execSQL("INSERT INTO messages VALUES ('m4', 'me', 'g1', 'Unsent too', 4, 'TEXT', 'FAILED', 'P2P', 1, 'g1')")
             old.version = 4
         }
 
         val db = Room.databaseBuilder(context, BitChatDatabase::class.java, "old.db")
-            .addMigrations(BitChatDatabase.MIGRATION_4_5)
+            .addMigrations(*BitChatDatabase.MIGRATIONS)
             .build()
         assertEquals("Aman", db.userDao.getLocalUser()?.name)
-        assertEquals(listOf("Hello", ""), db.messageDao.getChatMessages("me", "p1").first().map { it.content })
+        assertEquals(listOf("Hello", "", "Unsent"), db.messageDao.getChatMessages("me", "p1").first().map { it.content })
         assertEquals("Trek", db.groupDao.getGroup("g1")?.name)
+        assertEquals(listOf("m3", "m4"), db.messageDao.getWaitingFor("p1").map { it.id })
+        assertEquals(listOf("m4"), db.messageDao.getWaitingFor("p2").map { it.id })
+        assertEquals(DeliveryStatus.PENDING, db.messageDao.getMessage("m3")?.deliveryStatus)
         db.close()
     }
 

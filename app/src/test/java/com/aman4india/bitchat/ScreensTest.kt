@@ -209,7 +209,11 @@ class ScreensTest {
         settle(90)
         shot("chat-arriving")
         settle()
-        compose.onNodeWithContentDescription("Sending").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Waiting to send").assertIsDisplayed()
+        state = state.copy(link = LinkState.OUT_OF_RANGE, subtitle = "Out of range")
+        settle()
+        compose.onNodeWithText("Saved. Sends when Priya is back in range.").assertIsDisplayed()
+        shot("chat-waiting")
     }
 
     @Test

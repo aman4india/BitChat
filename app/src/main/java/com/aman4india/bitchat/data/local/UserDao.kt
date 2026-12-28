@@ -36,6 +36,9 @@ interface UserDao {
     @Query("UPDATE messages SET receiverId = :newId WHERE receiverId = :oldId AND groupId IS NULL")
     suspend fun moveSentMessages(oldId: String, newId: String)
 
+    @Query("UPDATE OR REPLACE outbox SET peerId = :newId WHERE peerId = :oldId")
+    suspend fun moveOutbox(oldId: String, newId: String)
+
     @Query("UPDATE messages SET senderId = :newId WHERE senderId = :oldId")
     suspend fun moveReceivedMessages(oldId: String, newId: String)
 
@@ -46,6 +49,7 @@ interface UserDao {
     suspend fun replacePeer(oldId: String, user: User) {
         upsertUser(user)
         moveSentMessages(oldId, user.id)
+        moveOutbox(oldId, user.id)
         moveReceivedMessages(oldId, user.id)
         moveGroupMemberships(oldId, user.id)
         deletePeerById(oldId)

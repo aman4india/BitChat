@@ -7,12 +7,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.aman4india.bitchat.domain.model.ChatGroup
 import com.aman4india.bitchat.domain.model.ChatMessage
 import com.aman4india.bitchat.domain.model.GroupMemberCrossRef
+import com.aman4india.bitchat.domain.model.OutboxEntry
 import com.aman4india.bitchat.domain.model.Status
 import com.aman4india.bitchat.domain.model.User
 
 @Database(
-    entities = [User::class, ChatMessage::class, ChatGroup::class, GroupMemberCrossRef::class, Status::class],
-    version = 5,
+    entities = [User::class, ChatMessage::class, ChatGroup::class, GroupMemberCrossRef::class, Status::class, OutboxEntry::class],
+    version = 6,
     exportSchema = false
 )
 abstract class BitChatDatabase : RoomDatabase() {
@@ -34,5 +35,27 @@ abstract class BitChatDatabase : RoomDatabase() {
                 db.execSQL("UPDATE messages SET content = '' WHERE messageType != 'TEXT' AND length(content) > 1000000")
             }
         }
+
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `outbox` (`messageId` TEXT NOT NULL, `peerId` TEXT NOT NULL, " +
+                        "PRIMARY KEY(`messageId`, `peerId`))"
+                )
+                // Messages that never went out used to be marked as failed. Queue them instead.
+                val unsent = "m.transportType = 'P2P' AND m.deliveryStatus IN ('PENDING', 'FAILED') " +
+                    "AND m.senderId IN (SELECT id FROM users WHERE isLocalUser = 1)"
+                db.execSQL(
+                    "INSERT INTO outbox SELECT m.id, m.receiverId FROM messages m WHERE m.groupId IS NULL AND $unsent"
+                )
+                db.execSQL(
+                    "INSERT INTO outbox SELECT m.id, g.userId FROM messages m " +
+                        "JOIN group_members g ON g.groupId = m.groupId WHERE g.userId != m.senderId AND $unsent"
+                )
+                db.execSQL("UPDATE messages SET deliveryStatus = 'PENDING' WHERE id IN (SELECT messageId FROM outbox)")
+            }
+        }
+
+        val MIGRATIONS = arrayOf(MIGRATION_4_5, MIGRATION_5_6)
     }
 }

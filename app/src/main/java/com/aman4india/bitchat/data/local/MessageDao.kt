@@ -7,6 +7,7 @@ import androidx.room.Query
 import androidx.room.Transaction
 import com.aman4india.bitchat.domain.model.ChatMessage
 import com.aman4india.bitchat.domain.model.DeliveryStatus
+import com.aman4india.bitchat.domain.model.OutboxEntry
 import com.aman4india.bitchat.domain.model.TransportType
 import com.aman4india.bitchat.domain.model.canAdvanceTo
 import kotlinx.coroutines.flow.Flow
@@ -66,9 +67,58 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE senderId = :senderId AND deliveryStatus = :status AND transportType = :transport ORDER BY timestamp ASC")
     suspend fun getOutgoing(senderId: String, status: DeliveryStatus, transport: TransportType): List<ChatMessage>
 
-    /** Sends that were cut short when the process died can be offered for retry. */
-    @Query("UPDATE messages SET deliveryStatus = 'FAILED' WHERE senderId = :senderId AND deliveryStatus = 'PENDING' AND transportType = 'P2P'")
-    suspend fun failInterruptedSends(senderId: String)
+    // region Outbox
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertOutbox(entries: List<OutboxEntry>)
+
+    /** Stores a message together with everyone it still has to reach. */
+    @Transaction
+    suspend fun enqueue(message: ChatMessage, peerIds: List<String>) {
+        insertMessage(message)
+        insertOutbox(peerIds.map { OutboxEntry(message.id, it) })
+    }
+
+    @Query("SELECT m.* FROM messages m JOIN outbox o ON o.messageId = m.id WHERE o.peerId = :peerId ORDER BY m.timestamp ASC")
+    suspend fun getWaitingFor(peerId: String): List<ChatMessage>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM outbox o JOIN messages m ON m.id = o.messageId WHERE o.peerId IN (:peerIds))")
+    suspend fun isAnythingWaitingFor(peerIds: List<String>): Boolean
+
+    @Query("DELETE FROM outbox WHERE messageId = :messageId AND peerId = :peerId")
+    suspend fun removeFromOutbox(messageId: String, peerId: String)
+
+    @Query("DELETE FROM outbox WHERE messageId = :messageId")
+    suspend fun removeAllFromOutbox(messageId: String)
+
+    /** For a message that can never be sent, however long we wait. */
+    @Transaction
+    suspend fun giveUp(messageId: String) {
+        removeAllFromOutbox(messageId)
+        advanceStatus(messageId, DeliveryStatus.FAILED)
+    }
+
+    @Query("UPDATE OR REPLACE outbox SET peerId = :newId WHERE peerId = :oldId")
+    suspend fun moveOutbox(oldId: String, newId: String)
+
+    @Query("UPDATE messages SET receiverId = :newId WHERE receiverId = :oldId AND groupId IS NULL")
+    suspend fun moveSentMessages(oldId: String, newId: String)
+
+    /** Points messages written before we knew someone's permanent id at that id. */
+    @Transaction
+    suspend fun readdress(oldId: String, newId: String) {
+        moveSentMessages(oldId, newId)
+        moveOutbox(oldId, newId)
+    }
+
+    /** Someone who left before telling us their permanent id can't be recognised when they return. */
+    @Query("UPDATE messages SET deliveryStatus = 'FAILED' WHERE senderId = :userId AND deliveryStatus = 'PENDING' AND transportType = 'P2P' AND groupId IS NULL AND receiverId NOT IN (SELECT id FROM users)")
+    suspend fun failUnreachable(userId: String)
+
+    @Query("DELETE FROM outbox WHERE messageId NOT IN (SELECT id FROM messages WHERE deliveryStatus != 'FAILED')")
+    suspend fun cleanOutbox()
+
+    // endregion
 
     @Query("SELECT * FROM messages WHERE senderId = :peerId AND receiverId = :userId AND groupId IS NULL AND deliveryStatus != 'READ'")
     suspend fun getUnreadFrom(userId: String, peerId: String): List<ChatMessage>

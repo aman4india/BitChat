@@ -31,9 +31,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -72,6 +71,8 @@ class MessageRepositoryImpl @Inject constructor(
     )
     private var syncJob: Job? = null
     private var syncedUserId: String? = null
+    /** Messages handed to a link, and whether they left. Stops one message being sent twice at once. */
+    private val sentOnLink = ConcurrentHashMap<SendKey, Boolean>()
     private val expectedFiles = ConcurrentHashMap<String, P2pPayloadEnvelope>()
 
     override fun getDirectMessages(userId: String, peerId: String): Flow<List<ChatMessage>> =
@@ -92,11 +93,14 @@ class MessageRepositoryImpl @Inject constructor(
         val previous = syncJob
         syncJob = scope.launch {
             previous?.cancelAndJoin()
-            messageDao.failInterruptedSends(localUserId)
             userRepository.forgetAllEndpoints()
+            messageDao.failUnreachable(localUserId)
+            messageDao.cleanOutbox()
             statusRepository.removeExpired()
             launch { p2pConnectionManager.events.collect { handleEvent(localUserId, it) } }
-            launch { trackPeersInRange() }
+            launch { trackPeersInRange(localUserId) }
+            launch { AutoConnector(p2pConnectionManager, localUserId, ::hasWaitingMessages).run() }
+            launch { retryOnOpenLinks() }
         }
         internetSync.start(localUserId) { message -> receive(message) }
     }
@@ -136,44 +140,66 @@ class MessageRepositoryImpl @Inject constructor(
         if (message.deliveryStatus == DeliveryStatus.FAILED) deliver(message)
     }
 
+    /** Saves the message for everyone it is meant for, then sends it to those who are in range. */
     private suspend fun deliver(message: ChatMessage) {
-        val pending = message.copy(
-            deliveryStatus = DeliveryStatus.PENDING,
-            transportType = TransportType.P2P
-        )
-        messageDao.insertMessage(pending)
-        scope.launch {
-            val sent = runCatching {
-                if (pending.groupId != null) deliverToGroup(pending, pending.groupId) else deliverToPeer(pending)
-            }.getOrDefault(false)
-            messageDao.advanceStatus(pending.id, if (sent) DeliveryStatus.SENT else DeliveryStatus.FAILED)
+        val recipients = message.groupId
+            ?.let { groupRepository.getGroupMemberIds(it) - message.senderId }
+            ?: listOf(message.receiverId)
+        val status = if (recipients.isEmpty()) DeliveryStatus.FAILED else DeliveryStatus.PENDING
+        messageDao.enqueue(message.copy(deliveryStatus = status, transportType = TransportType.P2P), recipients)
+        recipients.forEach { peerId ->
+            scope.launch { userRepository.findPeer(peerId)?.endpointId?.let { sendWaiting(it) } }
         }
     }
 
-    private suspend fun deliverToPeer(message: ChatMessage): Boolean {
-        val endpointId = userRepository.findPeer(message.receiverId)?.endpointId ?: return false
-        if (!ensureConnected(endpointId)) return false
+    private suspend fun hasWaitingMessages(endpointId: String): Boolean =
+        messageDao.isAnythingWaitingFor(listOfNotNull(endpointId, userRepository.findPeer(endpointId)?.id))
+
+    /** Sends everything stored for this person. What doesn't get through stays stored. */
+    private suspend fun sendWaiting(endpointId: String) {
+        if (!hasWaitingMessages(endpointId) || !ensureConnected(endpointId)) return
         // The other device ignores messages that aren't addressed to its permanent id.
-        val peer = awaitIdentity(endpointId) ?: return false
-        val addressed = message.copy(receiverId = peer.id)
-        if (addressed != message) messageDao.insertMessage(addressed)
-        return send(endpointId, addressed, P2pPayloadKind.DIRECT_MESSAGE, group = null, memberIds = emptyList())
+        val peer = awaitIdentity(endpointId) ?: return
+        messageDao.readdress(oldId = endpointId, newId = peer.id)
+        for (message in messageDao.getWaitingFor(peer.id)) {
+            if (message.messageType == MessageType.TEXT) {
+                sendOne(endpointId, peer.id, message)
+            } else {
+                // A large file shouldn't hold up the texts written after it.
+                scope.launch { sendOne(endpointId, peer.id, message) }
+            }
+        }
     }
 
-    private suspend fun deliverToGroup(message: ChatMessage, groupId: String): Boolean {
-        val group = groupRepository.getGroup(groupId) ?: return false
-        val memberIds = groupRepository.getGroupMemberIds(groupId)
-        return memberIds
-            .filter { it != message.senderId }
-            .mapNotNull { userRepository.findPeer(it)?.endpointId }
-            .map { endpointId ->
-                scope.async {
-                    ensureConnected(endpointId) &&
-                        send(endpointId, message, P2pPayloadKind.GROUP_MESSAGE, group, memberIds)
-                }
+    private suspend fun sendOne(endpointId: String, peerId: String, message: ChatMessage) {
+        val group = message.groupId?.let { groupRepository.getGroup(it) }
+        val memberIds = group?.let { groupRepository.getGroupMemberIds(it.id) }.orEmpty()
+        if (message.groupId != null && peerId !in memberIds) {
+            messageDao.removeFromOutbox(message.id, peerId)
+            return
+        }
+        val key = SendKey(endpointId, message.id)
+        if (sentOnLink.putIfAbsent(key, false) != null) return
+        val kind = if (group != null) P2pPayloadKind.GROUP_MESSAGE else P2pPayloadKind.DIRECT_MESSAGE
+        runCatching { send(endpointId, message, kind, group, memberIds).getOrThrow() }
+            .onSuccess {
+                sentOnLink[key] = true
+                messageDao.advanceStatus(message.id, DeliveryStatus.SENT)
             }
-            .awaitAll()
-            .any { it }
+            .onFailure { error ->
+                sentOnLink.remove(key)
+                if (error is IllegalArgumentException) messageDao.giveUp(message.id)
+            }
+    }
+
+    /** A transfer can fail while the link stays up, and then no reconnect would trigger another try. */
+    private suspend fun retryOnOpenLinks() {
+        while (true) {
+            delay(RETRY_INTERVAL_MS)
+            p2pConnectionManager.connectionState.value.connectedPeerIds.forEach { endpointId ->
+                scope.launch { sendWaiting(endpointId) }
+            }
+        }
     }
 
     private suspend fun send(
@@ -182,7 +208,7 @@ class MessageRepositoryImpl @Inject constructor(
         kind: P2pPayloadKind,
         group: ChatGroup?,
         memberIds: List<String>
-    ): Boolean {
+    ): Result<Unit> {
         val payload = P2pPayloadEnvelope(
             kind = kind,
             messageId = message.id,
@@ -197,15 +223,16 @@ class MessageRepositoryImpl @Inject constructor(
             timestamp = message.timestamp
         )
         if (message.messageType == MessageType.TEXT) {
-            return p2pConnectionManager.sendMessage(endpointId, P2pPayloadCodec.encode(payload)).isSuccess
+            return p2pConnectionManager.sendMessage(endpointId, P2pPayloadCodec.encode(payload))
         }
 
         val uri = when {
             message.content.startsWith("data:") -> mediaStorage.importInline(message.content)
             message.content.isBlank() -> null
             else -> Uri.parse(message.content)
-        } ?: return false
-        val file = File(uri.path.orEmpty()).takeIf { it.isFile } ?: return false
+        } ?: return Result.failure(IllegalArgumentException("No file to send"))
+        val file = File(uri.path.orEmpty())
+        if (!file.isFile) return Result.failure(IllegalArgumentException("The file is gone"))
         return p2pConnectionManager.sendFile(endpointId, file) { token ->
             P2pPayloadCodec.encode(
                 payload.copy(
@@ -216,7 +243,7 @@ class MessageRepositoryImpl @Inject constructor(
                     mimeType = mediaStorage.mimeType(uri)
                 )
             )
-        }.isSuccess
+        }
     }
 
     override suspend fun connect(peerId: String) {
@@ -241,7 +268,7 @@ class MessageRepositoryImpl @Inject constructor(
     // region Receiving
 
     /** Mirrors who is reachable right now into the stored peers. */
-    private suspend fun trackPeersInRange() {
+    private suspend fun trackPeersInRange(localUserId: String) {
         var known = emptyMap<String, String>()
         combine(
             p2pConnectionManager.discoveredPeers,
@@ -250,7 +277,12 @@ class MessageRepositoryImpl @Inject constructor(
             val names = discovered.associate { it.endpointId to it.endpointName }
             // Someone who is no longer discoverable but still connected is still in range.
             val current = connected.associateWith { known[it].orEmpty() } + names
-            (known.keys - current.keys).forEach { userRepository.handlePeerOutOfRange(it) }
+            val gone = known.keys - current.keys
+            gone.forEach { userRepository.handlePeerOutOfRange(it) }
+            if (gone.isNotEmpty()) {
+                messageDao.failUnreachable(localUserId)
+                messageDao.cleanOutbox()
+            }
             names.filter { (endpointId, name) -> known[endpointId] != name }.forEach { (endpointId, name) ->
                 val profile = DiscoveryProfileCodec.decode(name)
                 userRepository.reconcilePeerIdentity(
@@ -269,7 +301,12 @@ class MessageRepositoryImpl @Inject constructor(
     private suspend fun handleEvent(localUserId: String, event: P2pEvent) {
         runCatching {
             when (event) {
-                is P2pEvent.Connected -> sendIdentity(event.endpointId)
+                is P2pEvent.Connected -> {
+                    // Whatever left on an earlier link without being confirmed has to go again.
+                    sentOnLink.entries.removeIf { it.key.endpointId == event.endpointId && it.value }
+                    sendIdentity(event.endpointId)
+                    scope.launch { sendWaiting(event.endpointId) }
+                }
                 is P2pEvent.MessageReceived -> handlePayload(localUserId, event)
                 is P2pEvent.FileReceived -> handleFile(localUserId, event)
             }
@@ -381,7 +418,7 @@ class MessageRepositoryImpl @Inject constructor(
                 groupId = groupId
             )
         )
-        if (groupId == null) sendReceipt(endpointId, localUserId, payload.messageId, P2pPayloadKind.DELIVERY_ACK)
+        sendReceipt(endpointId, localUserId, payload.messageId, P2pPayloadKind.DELIVERY_ACK)
     }
 
     private suspend fun isGroupMessageForUs(
@@ -417,8 +454,10 @@ class MessageRepositoryImpl @Inject constructor(
 
     private suspend fun handleReceipt(localUserId: String, payload: P2pPayloadEnvelope, status: DeliveryStatus) {
         val message = messageDao.getMessage(payload.messageId) ?: return
-        if (message.senderId != localUserId || message.receiverId != payload.senderId) return
-        messageDao.advanceStatus(payload.messageId, status)
+        if (message.senderId != localUserId) return
+        messageDao.removeFromOutbox(message.id, payload.senderId)
+        // One member having a group message says nothing about the others.
+        if (message.groupId == null && message.receiverId == payload.senderId) messageDao.advanceStatus(message.id, status)
     }
 
     private fun sendReceipt(endpointId: String, localUserId: String, messageId: String, kind: P2pPayloadKind) {
@@ -436,10 +475,7 @@ class MessageRepositoryImpl @Inject constructor(
             val groups = groupRepository.getSharedGroups(localUserId, peerId)
             groups.forEach { sendGroupSync(endpointId, localUserId, it, groupRepository.getGroupMemberIds(it.id)) }
             statusRepository.shareWith(endpointId)
-            val groupIds = groups.map { it.id }.toSet()
-            messageDao.getOutgoing(localUserId, DeliveryStatus.FAILED, TransportType.P2P)
-                .filter { if (it.groupId != null) it.groupId in groupIds else it.receiverId == peerId }
-                .forEach { deliver(it) }
+            sendWaiting(endpointId)
         }
     }
 
@@ -576,8 +612,11 @@ class MessageRepositoryImpl @Inject constructor(
         if (peer != null && peer.endpointId == null) userRepository.deletePeer(peer.id)
     }
 
+    private data class SendKey(val endpointId: String, val messageId: String)
+
     private companion object {
         const val CONNECT_TIMEOUT_MS = 20_000L
         const val IDENTITY_TIMEOUT_MS = 5_000L
+        const val RETRY_INTERVAL_MS = 30_000L
     }
 }

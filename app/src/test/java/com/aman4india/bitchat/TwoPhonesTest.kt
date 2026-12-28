@@ -72,7 +72,7 @@ class TwoPhonesTest {
     }
 
     @Test
-    fun `a message that failed out of range is sent when they meet again`() = runBlocking<Unit> {
+    fun `a message written while someone is away is sent when they come back`() = runBlocking<Unit> {
         val aman = phone("Aman")
         val priya = phone("Priya")
         meet(aman, priya)
@@ -82,12 +82,85 @@ class TwoPhonesTest {
         aman.radio.part(priya.radio)
         eventually("out of range") { aman.knows(priya)?.endpointId == null }
         aman.messages.sendDirect(priya.id, "Two", MessageType.TEXT)
-        eventually("failure") { aman.chatWith(priya).last().deliveryStatus == DeliveryStatus.FAILED }
+        aman.messages.sendDirect(priya.id, "Three", MessageType.TEXT)
+        delay(200)
+        assertEquals(DeliveryStatus.PENDING, aman.chatWith(priya).last().deliveryStatus)
+
+        // Nobody opens a chat or taps anything.
+        aman.radio.meet(priya.radio)
+        eventually("resend") { priya.chatWith(aman).size == 3 }
+        eventually("receipts") { aman.chatWith(priya).all { it.deliveryStatus == DeliveryStatus.DELIVERED } }
+        assertEquals(listOf("One", "Two", "Three"), priya.chatWith(aman).map { it.content })
+    }
+
+    @Test
+    fun `a waiting message survives closing the app`() = runBlocking<Unit> {
+        val aman = phone("Aman")
+        val priya = phone("Priya")
+        meet(aman, priya)
+        eventually("introduction") { aman.radio.connectionState.value.connectedPeerIds }
+        aman.radio.part(priya.radio)
+        eventually("out of range") { aman.knows(priya)?.endpointId == null }
+        aman.messages.sendDirect(priya.id, "Still there?", MessageType.TEXT)
+
+        val reopened = TestPhone("Aman", restartOf = aman)
+        reopened.radio.meet(priya.radio)
+        assertEquals("Still there?", eventually("arrival") { priya.chatWith(aman) }.single().content)
+    }
+
+    @Test
+    fun `a message lost with the link is sent again, and arrives once`() = runBlocking<Unit> {
+        val aman = phone("Aman")
+        val priya = phone("Priya")
+        meet(aman, priya)
+        aman.messages.sendDirect(priya.id, "One", MessageType.TEXT)
+        eventually("first") { priya.chatWith(aman) }
+
+        aman.radio.losesMessages = true
+        aman.messages.sendDirect(priya.id, "Two", MessageType.TEXT)
+        eventually("sent") { aman.chatWith(priya).last().deliveryStatus == DeliveryStatus.SENT }
+        aman.radio.part(priya.radio)
+        eventually("out of range") { aman.knows(priya)?.endpointId == null }
+        aman.radio.losesMessages = false
 
         meet(aman, priya)
-        priya.messages.connect(aman.id)
-        eventually("resend") { priya.chatWith(aman).size == 2 }
+        eventually("resend") { aman.chatWith(priya).last().deliveryStatus == DeliveryStatus.DELIVERED }
         assertEquals(listOf("One", "Two"), priya.chatWith(aman).map { it.content })
+    }
+
+    @Test
+    fun `everyone in range is connected at the same time`() = runBlocking<Unit> {
+        val aman = phone("Aman")
+        val others = listOf("Bina", "Chetan", "Divya", "Esha").map(::phone)
+        others.forEach { aman.radio.meet(it.radio) }
+        eventually("all links") { aman.radio.connectionState.value.connectedPeerIds.size == 4 }
+
+        for (other in others) eventually("met ${other.name}") { aman.knows(other) }
+        others.forEach { aman.messages.sendDirect(it.id, "Hi ${it.name}", MessageType.TEXT) }
+        for (other in others) {
+            assertEquals("Hi ${other.name}", eventually("arrival") { other.chatWith(aman) }.single().content)
+        }
+    }
+
+    @Test
+    fun `a group member who was away gets the message later`() = runBlocking<Unit> {
+        val aman = phone("Aman")
+        val priya = phone("Priya")
+        val ravi = phone("Ravi")
+        meet(aman, priya)
+        meet(aman, ravi)
+        val groupId = aman.messages.createGroup("Trek", setOf(priya.id, ravi.id))!!
+        eventually("group appears") { ravi.groups.getGroup(groupId) }
+
+        aman.radio.part(ravi.radio)
+        eventually("out of range") { aman.knows(ravi)?.endpointId == null }
+        aman.messages.sendToGroup(groupId, "Meet at 6", MessageType.TEXT)
+        eventually("Priya has it") { priya.groupChat(groupId) }
+        assertTrue(ravi.groupChat(groupId).isEmpty())
+
+        meet(aman, ravi)
+        assertEquals("Meet at 6", eventually("Ravi has it") { ravi.groupChat(groupId) }.single().content)
+        assertEquals(1, priya.groupChat(groupId).size)
     }
 
     @Test
