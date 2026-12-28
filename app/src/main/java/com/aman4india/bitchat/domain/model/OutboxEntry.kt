@@ -12,8 +12,17 @@ data class OutboxEntry(
     val messageId: String,
     val peerId: String,
     /** When an internet relay last accepted it, or 0. That doesn't mean it was received. */
-    @ColumnInfo(defaultValue = "0") val relayedAt: Long = 0L
+    @ColumnInfo(defaultValue = "0") val relayedAt: Long = 0L,
+    /** When it was last left for phones nearby to carry, or 0. */
+    @ColumnInfo(defaultValue = "0") val bridgedAt: Long = 0L
 )
 
-/** A text that can go over the internet, because we know the recipient's key. */
-data class RelayCandidate(val messageId: String, val peerId: String, val relayKey: String, val endpointId: String?)
+/** A text that can go around instead of directly, because we know the recipient's key. */
+data class RemoteCandidate(
+    val messageId: String,
+    val peerId: String,
+    val relayKey: String,
+    val endpointId: String?,
+    val relayedAt: Long,
+    val bridgedAt: Long
+)

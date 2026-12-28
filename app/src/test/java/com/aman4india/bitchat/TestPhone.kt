@@ -1,13 +1,15 @@
 package com.aman4india.bitchat
 
 import android.content.Context
+import android.content.ContextWrapper
 import android.net.Uri
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.aman4india.bitchat.data.local.BitChatDatabase
 import com.aman4india.bitchat.data.media.MediaStorage
-import com.aman4india.bitchat.data.nostr.KeyPair
+import com.aman4india.bitchat.data.nostr.IdentityStore
 import com.aman4india.bitchat.data.repository.GroupRepositoryImpl
+import com.aman4india.bitchat.data.repository.MessageBridge
 import com.aman4india.bitchat.data.repository.MessageRepositoryImpl
 import com.aman4india.bitchat.data.repository.StatusRepositoryImpl
 import com.aman4india.bitchat.data.repository.UserRepositoryImpl
@@ -34,6 +36,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * A whole BitChat install, minus the screens, with [FakeRadio] standing in for Nearby and [FakeInternet]
@@ -55,14 +58,18 @@ class TestPhone(
             if (sharesProfile) DiscoveryProfile(name, 20, "", id) else DiscoveryProfile(DEFAULT_DISPLAY_NAME, null, null)
         )
     )
-    val relay = FakeRelay(internet ?: FakeInternet(), isOnline = internet != null)
+    private val identity = IdentityStore(object : ContextWrapper(context) {
+        override fun getSharedPreferences(file: String, mode: Int) = super.getSharedPreferences("$name-$file", mode)
+    })
+    val relay = FakeRelay(internet ?: FakeInternet(), identity.keys.publicHex, isOnline = internet != null)
     val users = UserRepositoryImpl(db.userDao)
     val groups = GroupRepositoryImpl(db.groupDao)
     val statuses = StatusRepositoryImpl(db.statusDao, db.userDao, radio)
     val media = MediaStorage(context)
+    suspend fun carried() = db.carriedMessageDao.getAll()
     val messages = MessageRepositoryImpl(
         db.messageDao, radio, groups, users, statuses,
-        relay, media, BitChatNotificationManager(context)
+        relay, MessageBridge(db.carriedMessageDao, db.seenRelayEventDao, db.messageDao, users, radio, identity), media, BitChatNotificationManager(context)
     )
 
     init {
@@ -86,9 +93,8 @@ class FakeInternet {
     val items = MutableStateFlow<List<Item>>(emptyList())
 }
 
-class FakeRelay(private val internet: FakeInternet, isOnline: Boolean) : InternetRelay {
+class FakeRelay(private val internet: FakeInternet, override val publicKey: String, isOnline: Boolean) : InternetRelay {
     override val state = MutableStateFlow(InternetRelayState(connectedRelays = if (isOnline) 1 else 0))
-    override val publicKey: String = KeyPair.generate().publicHex
 
     fun goOnline(online: Boolean) = state.update { it.copy(connectedRelays = if (online) 1 else 0) }
 
@@ -117,6 +123,9 @@ class FakeRadio(val endpointId: String, private val endpointName: String) : P2pC
     /** Messages leave this phone but never arrive, as when a link breaks at the wrong moment. */
     @Volatile
     var losesMessages = false
+
+    /** Everything that left this phone. */
+    val sent = CopyOnWriteArrayList<String>()
 
     fun meet(other: FakeRadio) {
         // Both must be reachable before either is told, because phones connect the moment they see each other.
@@ -158,6 +167,7 @@ class FakeRadio(val endpointId: String, private val endpointName: String) : P2pC
 
     override suspend fun sendMessage(endpointId: String, message: String): Result<Unit> = runCatching {
         check(endpointId in connectionState.value.connectedPeerIds)
+        sent += message
         if (losesMessages) return@runCatching
         inRange.getValue(endpointId).events.emit(P2pEvent.MessageReceived(this.endpointId, message))
     }

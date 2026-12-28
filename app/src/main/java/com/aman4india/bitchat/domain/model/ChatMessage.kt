@@ -24,7 +24,9 @@ fun DeliveryStatus.canAdvanceTo(next: DeliveryStatus): Boolean = when (next) {
 }
 
 enum class TransportType {
-    P2P, INTERNET
+    P2P, INTERNET,
+    /** Carried by phones in between. */
+    BRIDGE
 }
 
 @Entity(tableName = "messages")

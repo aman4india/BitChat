@@ -75,8 +75,15 @@ class ChatViewModel @Inject constructor(
             p2pConnectionManager.connectionState,
             internetRelay.state
         ) { peer, connection, internet ->
-            Triple(peer, connection.linkTo(peer), internet)
-        }.collect { (peer, link, internet) ->
+            val around = when {
+                peer?.relayKey == null -> "Out of range"
+                internet.isOnline -> "Over the internet"
+                connection.connectedPeerIds.isNotEmpty() -> "Through people nearby"
+                else -> "Out of range"
+            }
+            Triple(peer, connection.linkTo(peer), around to internet.isEnabled)
+        }.collect { (peer, link, remote) ->
+            val (around, internetEnabled) = remote
             val hasKey = peer?.relayKey != null
             peer?.let { currentPeerId.value = it.id }
             _state.update {
@@ -86,9 +93,10 @@ class ChatViewModel @Inject constructor(
                         LinkState.CONNECTED -> "Connected"
                         LinkState.CONNECTING -> "Connecting"
                         LinkState.IN_RANGE -> "In range"
-                        LinkState.OUT_OF_RANGE -> if (hasKey && internet.isOnline) "Over the internet" else "Out of range"
+                        LinkState.OUT_OF_RANGE -> around
                     },
-                    canUseInternet = hasKey && internet.isEnabled,
+                    canUseInternet = hasKey && internetEnabled,
+                    canUseBridge = hasKey,
                     link = link
                 )
             }

@@ -3,6 +3,7 @@ package com.aman4india.bitchat.di
 import android.content.Context
 import androidx.room.Room
 import com.aman4india.bitchat.data.local.BitChatDatabase
+import com.aman4india.bitchat.data.local.CarriedMessageDao
 import com.aman4india.bitchat.data.local.GroupDao
 import com.aman4india.bitchat.data.local.MessageDao
 import com.aman4india.bitchat.data.local.SeenRelayEventDao
@@ -40,6 +41,9 @@ object DatabaseModule {
 
     @Provides
     fun provideGroupDao(db: BitChatDatabase): GroupDao = db.groupDao
+
+    @Provides
+    fun provideCarriedMessageDao(db: BitChatDatabase): CarriedMessageDao = db.carriedMessageDao
 
     @Provides
     fun provideSeenRelayEventDao(db: BitChatDatabase): SeenRelayEventDao = db.seenRelayEventDao

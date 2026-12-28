@@ -260,6 +260,8 @@ class MiniRelay(private val needsLogin: Boolean = false, private val refuses: Bo
                         refuses -> webSocket.send("""["OK","$id",false,"blocked: no"]""")
                         needsLogin && user == null -> webSocket.send("""["OK","$id",false,"auth-required: log in first"]""")
                         !NostrEvent.fromJson(event).isAuthentic() -> webSocket.send("""["OK","$id",false,"invalid: bad"]""")
+                        // Like real relays, keeps one copy of whatever is sent twice.
+                        stored.any { it.getString("id") == id } -> webSocket.send("""["OK","$id",true,"duplicate:"]""")
                         else -> {
                             stored += event
                             webSocket.send("""["OK","$id",true,""]""")

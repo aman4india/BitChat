@@ -1,12 +1,13 @@
 # BitChat
 
-An Android app for chatting with people around you without internet, and with the people you've met when they are far away. In range, phones exchange messages directly over Bluetooth and Wi-Fi, using Google's Nearby Connections. Out of range, texts go end-to-end encrypted over public relays. There is no account and no BitChat server. Built with Jetpack Compose.
+An Android app for chatting with people around you without internet, and with the people you've met when they are far away. In range, phones exchange messages directly over Bluetooth and Wi-Fi, using Google's Nearby Connections. Out of range, texts go end-to-end encrypted over public relays. Phones in between can also pass texts on without any internet. There is no account and no BitChat server. Built with Jetpack Compose.
 
 ## What it does
 
 - **Finds people in range** and shows them on a radar. BitChat connects to everyone in range at the same time, up to 7 people, and reconnects when someone drops out.
 - **Direct chats** with pending, sent, delivered and read marks. A message for someone who can't be reached is stored on your phone and sent when they can, even if you closed the app in between.
 - **Internet delivery** for texts. Phones swap keys when they first connect over Bluetooth. After that, a text to someone out of range goes over the internet. It can be switched off in Settings.
+- **Bridging** for texts, without internet. If A can't reach C but B is near both, or walks from one to the other, B's phone carries A's text to C.
 - **Photos, videos, audio and files.**
 - **Group chats.** Members who are away get your messages when they are back in range, or over the internet. A group introduces its members to each other, so they can write to it even if they never met.
 - **Status.** Text posts that disappear after 24 hours, passed to the people you connect to.
@@ -18,11 +19,17 @@ Each phone makes its own key pair. The private key stays on the phone, apart fro
 
 Relays can see your internet address and which key a message is for, but not its text or who wrote it. They are run by volunteers and promise nothing about keeping messages.
 
+## How bridging works
+
+A text for someone out of range is sealed with the same encryption as internet delivery and handed to every BitChat phone nearby (`MessageBridge`). Each one offers it to the phones it meets until one of them is the recipient. A text passes through at most 3 phones and is dropped after 24 hours. The confirmation comes back the same way, or by any other route that works. A text that was never confirmed starts again with a new parcel.
+
+Carriers can't read a text, but they can see which key it is for, and the first one knows whose phone it came from. A phone carries at most 200 texts for others.
+
 ## Limits
 
-- You have to meet someone, or share a group with them, before you can reach them over the internet.
-- Photos, videos, audio, files and statuses only go to phones in direct range. Nothing is passed on through other phones.
-- BitChat receives messages only while it is running.
+- You have to meet someone, or share a group with them, before you can reach them over the internet or through other phones.
+- Photos, videos, audio, files and statuses only go to phones in direct range.
+- BitChat receives and carries messages only while it is running.
 - Connections in range are accepted automatically, and the first key someone gives you is trusted. Someone close by could pose as a person you haven't met yet, and a group member vouches for the keys of the others. The encryption has not been independently audited, so don't use it for sensitive conversations.
 - Losing the phone without a backup means losing the key. Friends then have to meet your new phone.
 - Profile photos stay on your own phone.
@@ -40,7 +47,7 @@ Open the project in Android Studio, or:
 ./gradlew :app:testDebugUnitTest
 ```
 
-`TwoPhonesTest` runs two complete copies of the messaging code against each other over a simulated radio, and `InternetDeliveryTest` does the same over a simulated relay. `NostrTest` checks the encryption against the official test vectors and the relay connection against a small local relay. Discovery and transfer speed can only be checked on two real phones.
+`TwoPhonesTest` runs two complete copies of the messaging code against each other over a simulated radio, and `InternetDeliveryTest` does the same over a simulated relay. `BridgeTest` checks phones in a line with no internet. `NostrTest` checks the encryption against the official test vectors and the relay connection against a small local relay. Discovery and transfer speed can only be checked on two real phones.
 
 To save a picture of every screen while testing, set `SHOTS` to a folder:
 

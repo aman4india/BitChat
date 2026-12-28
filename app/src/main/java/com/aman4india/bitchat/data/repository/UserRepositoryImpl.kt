@@ -80,7 +80,8 @@ class UserRepositoryImpl @Inject constructor(
         merged
     }
 
-    override suspend fun saveRelayKey(peerId: String, key: String) {
+    // Locked, because reconcilePeerIdentity writes back the whole row and would undo it.
+    override suspend fun saveRelayKey(peerId: String, key: String) = identityMutex.withLock {
         if (isPublicKey(key)) userDao.setKeyFromOwner(peerId, key)
     }
 

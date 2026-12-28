@@ -8,7 +8,7 @@ import androidx.room.Transaction
 import com.aman4india.bitchat.domain.model.ChatMessage
 import com.aman4india.bitchat.domain.model.DeliveryStatus
 import com.aman4india.bitchat.domain.model.OutboxEntry
-import com.aman4india.bitchat.domain.model.RelayCandidate
+import com.aman4india.bitchat.domain.model.RemoteCandidate
 import com.aman4india.bitchat.domain.model.canAdvanceTo
 import kotlinx.coroutines.flow.Flow
 
@@ -84,17 +84,20 @@ interface MessageDao {
 
     @Query(
         """
-        SELECT o.messageId, o.peerId, u.relayKey, u.endpointId FROM outbox o
+        SELECT o.messageId, o.peerId, u.relayKey, u.endpointId, o.relayedAt, o.bridgedAt FROM outbox o
         JOIN messages m ON m.id = o.messageId
         JOIN users u ON u.id = o.peerId
-        WHERE u.relayKey IS NOT NULL AND m.messageType = 'TEXT' AND o.relayedAt < :notRelayedSince
+        WHERE u.relayKey IS NOT NULL AND m.messageType = 'TEXT'
         ORDER BY m.timestamp ASC
         """
     )
-    suspend fun getRelayCandidates(notRelayedSince: Long): List<RelayCandidate>
+    suspend fun getRemoteCandidates(): List<RemoteCandidate>
 
     @Query("UPDATE outbox SET relayedAt = :now WHERE messageId = :messageId AND peerId = :peerId")
     suspend fun markRelayed(messageId: String, peerId: String, now: Long)
+
+    @Query("UPDATE outbox SET bridgedAt = :now WHERE messageId = :messageId AND peerId = :peerId")
+    suspend fun markBridged(messageId: String, peerId: String, now: Long)
 
     @Query("DELETE FROM outbox WHERE messageId = :messageId AND peerId = :peerId")
     suspend fun removeFromOutbox(messageId: String, peerId: String)

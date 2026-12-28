@@ -88,9 +88,11 @@ class GroupChatViewModel @Inject constructor(
                         connected > 0 -> "${ids.size} members, $connected connected"
                         inRange > 0 -> "${ids.size} members, $inRange in range"
                         hasKeys && internet.isOnline -> "${ids.size} members, over the internet"
+                        hasKeys && connection.connectedPeerIds.isNotEmpty() -> "${ids.size} members, through people nearby"
                         else -> "${ids.size} members, no one in range"
                     },
                     canUseInternet = hasKeys && internet.isEnabled,
+                    canUseBridge = hasKeys,
                     link = when {
                         connected > 0 -> LinkState.CONNECTED
                         others.any { peer -> connection.linkTo(peer) == LinkState.CONNECTING } -> LinkState.CONNECTING
