@@ -1,5 +1,6 @@
 package com.aman4india.bitchat.domain.model
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 enum class P2pPayloadKind {
@@ -8,7 +9,9 @@ enum class P2pPayloadKind {
     GROUP_MESSAGE,
     DELIVERY_ACK,
     READ_ACK,
-    PROFILE_SHARE
+    PROFILE_SHARE,
+    GROUP_SYNC,
+    STATUS
 }
 
 data class P2pPayloadEnvelope(
@@ -21,7 +24,9 @@ data class P2pPayloadEnvelope(
     val displayName: String? = null,
     val age: Int? = null,
     val about: String? = null,
-    val profilePictureUri: String? = null,
+    val groupName: String? = null,
+    /** Everyone in the group, so that a receiver can build a group it has not seen before. */
+    val memberIds: List<String> = emptyList(),
     val fileToken: String? = null,
     val fileName: String? = null,
     val mimeType: String? = null,
@@ -41,7 +46,8 @@ object P2pPayloadCodec {
             .put("displayName", payload.displayName)
             .put("age", payload.age)
             .put("about", payload.about)
-            .put("profilePictureUri", payload.profilePictureUri)
+            .put("groupName", payload.groupName)
+            .put("memberIds", JSONArray(payload.memberIds))
             .put("fileToken", payload.fileToken)
             .put("fileName", payload.fileName)
             .put("mimeType", payload.mimeType)
@@ -63,7 +69,8 @@ object P2pPayloadCodec {
                 displayName = json.optNullableString("displayName"),
                 age = if (json.isNull("age")) null else json.optInt("age"),
                 about = json.optNullableString("about"),
-                profilePictureUri = json.optNullableString("profilePictureUri"),
+                groupName = json.optNullableString("groupName"),
+                memberIds = json.optJSONArray("memberIds").toStringList(),
                 fileToken = json.optNullableString("fileToken"),
                 fileName = json.optNullableString("fileName"),
                 mimeType = json.optNullableString("mimeType"),
@@ -79,4 +86,7 @@ private fun JSONObject.optNullableString(key: String): String? {
     return optString(key).takeIf { it.isNotBlank() && it != "null" }
 }
 
-
+private fun JSONArray?.toStringList(): List<String> {
+    if (this == null) return emptyList()
+    return (0 until length()).map { optString(it) }.filter { it.isNotBlank() }
+}

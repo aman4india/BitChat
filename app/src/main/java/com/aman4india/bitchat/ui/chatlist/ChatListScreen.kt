@@ -1,57 +1,113 @@
+@file:OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+
 package com.aman4india.bitchat.ui.chatlist
 
 import android.Manifest
-import android.content.Context
-import android.content.pm.PackageManager
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DonutLarge
+import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.Button
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.clip
-import androidx.core.content.ContextCompat
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import com.aman4india.bitchat.core.permissions.NearbyPermissions
+import com.aman4india.bitchat.core.permissions.hasPermission
+import com.aman4india.bitchat.ui.components.Avatar
+import com.aman4india.bitchat.ui.components.FieldTopBar
+import com.aman4india.bitchat.ui.components.RADAR_CAPACITY
+import com.aman4india.bitchat.ui.components.Radar
+import com.aman4india.bitchat.ui.components.RadarPeer
+import com.aman4india.bitchat.ui.components.SelectablePersonRow
+import com.aman4india.bitchat.ui.components.arrivalSpring
+import com.aman4india.bitchat.ui.components.formatWhen
+import com.aman4india.bitchat.ui.components.sharedAvatar
+import com.aman4india.bitchat.ui.conversation.DeliveryMark
+import com.aman4india.bitchat.ui.theme.bitChat
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ChatListScreen(
     onOpenPeerChat: (String) -> Unit,
@@ -62,364 +118,559 @@ fun ChatListScreen(
     viewModel: ChatListViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var menuExpanded by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
-    var createGroupDialogOpen by remember { mutableStateOf(false) }
-    var newGroupName by remember { mutableStateOf("") }
-    var selectedPeerIdsForGroup by remember { mutableStateOf(setOf<String>()) }
-    var selectedPeerChatIds by remember { mutableStateOf(setOf<String>()) }
-    var selectedGroupChatIds by remember { mutableStateOf(setOf<String>()) }
+    val requestPermissions = rememberPermissionFlow(viewModel::onPermissionsChanged)
 
-    val isSelectionMode = selectedPeerChatIds.isNotEmpty() || selectedGroupChatIds.isNotEmpty()
-    val filteredPeers = state.peers.filter { peer ->
-        if (searchQuery.isBlank()) return@filter true
-        val query = searchQuery.trim().lowercase()
-        peer.name.lowercase().contains(query) ||
-            peer.about.lowercase().contains(query) ||
-            peer.lastMessage.lowercase().contains(query)
-    }
+    ChatListContent(
+        state = state,
+        onOpenPeerChat = onOpenPeerChat,
+        onOpenGroupChat = onOpenGroupChat,
+        onOpenUsers = onOpenUsers,
+        onOpenSettings = onOpenSettings,
+        onOpenStatus = onOpenStatus,
+        onRequestPermissions = requestPermissions,
+        onScanAgain = viewModel::scanAgain,
+        onDelete = viewModel::delete,
+        onCreateGroup = { name, members -> viewModel.createGroup(name, members, onOpenGroupChat) }
+    )
+}
 
+/**
+ * Asks once on first visit, notices when access is granted in system settings, and returns an
+ * action that asks again. Android stops showing the prompt after two refusals, so then the action
+ * opens the app's settings page.
+ */
+@Composable
+private fun rememberPermissionFlow(onChanged: (Boolean) -> Unit): () -> Unit {
     val context = LocalContext.current
-    var notificationPermissionGranted by remember { mutableStateOf(hasNotificationPermission(context)) }
-
-    val nearbyPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { grants ->
-        val allGranted = requiredNearbyPermissions().all { permission -> grants[permission] == true }
-        viewModel.onNearbyPermissionsChanged(allGranted)
+    val activity = context as? Activity
+    var asked by rememberSaveable { mutableStateOf(false) }
+    val wanted = remember {
+        // Requested together, because Android drops a second request made while one is showing.
+        val extra = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            listOf(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            emptyList()
+        }
+        (NearbyPermissions.required + extra).toTypedArray()
     }
-
-    val notificationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        notificationPermissionGranted = granted
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        onChanged(NearbyPermissions.granted(context))
     }
-
+    LifecycleResumeEffect(Unit) {
+        onChanged(NearbyPermissions.granted(context))
+        onPauseOrDispose {}
+    }
     LaunchedEffect(Unit) {
-        val granted = hasNearbyPermissions(context)
-        viewModel.onNearbyPermissionsChanged(granted)
-        if (!granted) {
-            nearbyPermissionLauncher.launch(requiredNearbyPermissions())
-        }
-        if (requiresNotificationPermission() && !notificationPermissionGranted) {
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        if (!asked && wanted.any { !context.hasPermission(it) }) {
+            asked = true
+            launcher.launch(wanted)
         }
     }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        if (createGroupDialogOpen) {
-            AlertDialog(
-                onDismissRequest = { createGroupDialogOpen = false },
-                title = { Text("Create Group") },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = newGroupName,
-                            onValueChange = { newGroupName = it },
-                            label = { Text("Group name") },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Text("Select members")
-                        state.peers.forEach { peer ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .combinedClickable(
-                                        onClick = {
-                                            selectedPeerIdsForGroup = if (peer.id in selectedPeerIdsForGroup) {
-                                                selectedPeerIdsForGroup - peer.id
-                                            } else {
-                                                selectedPeerIdsForGroup + peer.id
-                                            }
-                                        },
-                                        onLongClick = {}
-                                    ),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(peer.name)
-                                Checkbox(
-                                    checked = peer.id in selectedPeerIdsForGroup,
-                                    onCheckedChange = { checked ->
-                                        selectedPeerIdsForGroup = if (checked) {
-                                            selectedPeerIdsForGroup + peer.id
-                                        } else {
-                                            selectedPeerIdsForGroup - peer.id
-                                        }
-                                    }
-                                )
-                            }
-                        }
-                    }
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        viewModel.createGroup(newGroupName, selectedPeerIdsForGroup)
-                        createGroupDialogOpen = false
-                        newGroupName = ""
-                        selectedPeerIdsForGroup = emptySet()
-                    }) {
-                        Text("Create")
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { createGroupDialogOpen = false }) {
-                        Text("Cancel")
-                    }
-                }
-            )
-        }
-
-        if (!state.nearbyPermissionsGranted) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = "Nearby discovery needs Bluetooth and Location permissions.",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    TextButton(onClick = { nearbyPermissionLauncher.launch(requiredNearbyPermissions()) }) {
-                        Text("Grant Permissions")
-                    }
-                }
-            }
-        }
-
-        if (requiresNotificationPermission() && !notificationPermissionGranted) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = "Enable notifications to be alerted for incoming messages.",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    TextButton(onClick = {
-                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    }) {
-                        Text("Enable Notifications")
-                    }
-                }
-            }
-        }
-
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = { searchQuery = it },
-            label = { Text("Search chats") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true
-        )
-
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(
-                text = if (isSelectionMode) {
-                    "Selected ${selectedPeerChatIds.size + selectedGroupChatIds.size}"
-                } else {
-                    "Chats"
-                },
-                style = MaterialTheme.typography.headlineSmall
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (isSelectionMode) {
-                    Button(onClick = {
-                        selectedPeerChatIds.forEach(viewModel::deleteDirectChat)
-                        selectedGroupChatIds.forEach(viewModel::deleteGroupChat)
-                        selectedPeerChatIds = emptySet()
-                        selectedGroupChatIds = emptySet()
-                    }) {
-                        Text("Delete")
-                    }
-                    TextButton(onClick = {
-                        selectedPeerChatIds = emptySet()
-                        selectedGroupChatIds = emptySet()
-                    }) {
-                        Text("Cancel")
-                    }
-                } else {
-                    TextButton(onClick = { createGroupDialogOpen = true }) {
-                        Text("New Group")
-                    }
-                    TextButton(onClick = onOpenUsers) {
-                        Text("Users")
-                    }
-                }
-                IconButton(onClick = { menuExpanded = true }) {
-                    Text("⋮")
-                }
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("Status") },
-                        onClick = {
-                            menuExpanded = false
-                            onOpenStatus()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Profile Settings") },
-                        onClick = {
-                            menuExpanded = false
-                            onOpenSettings()
-                        }
-                    )
-                }
-            }
-        }
-
-        if (state.isLoading) {
-            CircularProgressIndicator()
-        } else if (filteredPeers.isEmpty() && state.groups.isEmpty()) {
-            Text(
-                text = "No peers yet. Once devices are discovered, chats will show here.",
-                style = MaterialTheme.typography.bodyMedium
+    return {
+        val missing = NearbyPermissions.required.filterNot(context::hasPermission)
+        if (activity != null && missing.isNotEmpty() && missing.none { activity.canAskFor(it) }) {
+            context.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
             )
         } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (state.groups.isNotEmpty()) {
-                    item {
-                        Text(text = "Groups", style = MaterialTheme.typography.titleMedium)
-                    }
-                    items(state.groups, key = { it.id }) { group ->
-                        val selected = group.id in selectedGroupChatIds
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .combinedClickable(
-                                    onClick = {
-                                        if (isSelectionMode) {
-                                            selectedGroupChatIds = if (selected) selectedGroupChatIds - group.id else selectedGroupChatIds + group.id
-                                        } else {
-                                            onOpenGroupChat(group.id)
-                                        }
-                                    },
-                                    onLongClick = {
-                                        selectedGroupChatIds = selectedGroupChatIds + group.id
-                                    }
-                                )
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Text(text = group.name, style = MaterialTheme.typography.titleMedium)
-                                Text(
-                                    text = "${group.memberCount} members",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                        }
-                    }
-                }
+            launcher.launch(wanted)
+        }
+    }
+}
 
-                if (state.peers.isNotEmpty()) {
-                    item {
-                        Text(text = "Direct", style = MaterialTheme.typography.titleMedium)
+private fun Activity.canAskFor(permission: String) = shouldShowRequestPermissionRationale(permission)
+
+@Composable
+fun ChatListContent(
+    state: ChatListState,
+    onOpenPeerChat: (String) -> Unit = {},
+    onOpenGroupChat: (String) -> Unit = {},
+    onOpenUsers: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    onOpenStatus: () -> Unit = {},
+    onRequestPermissions: () -> Unit = {},
+    onScanAgain: () -> Unit = {},
+    onDelete: (List<ConversationItem>) -> Unit = {},
+    onCreateGroup: (String, Set<String>) -> Unit = { _, _ -> }
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var selectedIds by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    var newGroupOpen by rememberSaveable { mutableStateOf(false) }
+
+    val selected = state.conversations.filter { it.id in selectedIds }
+    val selecting = selected.isNotEmpty()
+    val closeSearch = {
+        searching = false
+        query = ""
+    }
+    BackHandler(enabled = searching) { closeSearch() }
+    BackHandler(enabled = selecting) { selectedIds = emptyList() }
+
+    val shown = remember(state.conversations, query) {
+        val wanted = query.trim()
+        state.conversations.filter {
+            wanted.isEmpty() || it.name.contains(wanted, ignoreCase = true) || it.preview.contains(wanted, ignoreCase = true)
+        }
+    }
+    val listState = rememberLazyListState()
+    val atTop by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 } }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            val mode = if (selecting) BarMode.SELECTION else if (searching) BarMode.SEARCH else BarMode.TITLE
+            Box(Modifier.background(MaterialTheme.bitChat.field)) {
+                AnimatedContent(
+                    targetState = mode,
+                    transitionSpec = {
+                        (slideInVertically { -it / 3 } + fadeIn()) togetherWith (slideOutVertically { it / 3 } + fadeOut())
+                    },
+                    label = "top bar"
+                ) { shownMode ->
+                    when (shownMode) {
+                        BarMode.TITLE -> TitleBar(
+                            onSearch = { searching = true },
+                            onOpenUsers = onOpenUsers,
+                            onOpenStatus = onOpenStatus,
+                            onOpenSettings = onOpenSettings
+                        )
+
+                        BarMode.SEARCH -> SearchBar(query, { query = it }, closeSearch)
+                        BarMode.SELECTION -> SelectionBar(
+                            count = selected.size,
+                            onDelete = { confirmDelete = true },
+                            onClose = { selectedIds = emptyList() }
+                        )
                     }
                 }
-                items(filteredPeers, key = { it.id }) { peer ->
-                    val selected = peer.id in selectedPeerChatIds
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .combinedClickable(
-                                onClick = {
-                                    if (isSelectionMode) {
-                                        selectedPeerChatIds = if (selected) selectedPeerChatIds - peer.id else selectedPeerChatIds + peer.id
-                                    } else {
-                                        viewModel.connectToPeer(peer.id)
-                                        onOpenPeerChat(peer.id)
-                                    }
-                                },
-                                onLongClick = {
-                                    selectedPeerChatIds = selectedPeerChatIds + peer.id
-                                }
-                            )
-                    ) {
-                        Row(modifier = Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            AsyncImage(
-                                model = peer.profilePictureUri,
-                                contentDescription = "${peer.name} profile",
-                                modifier = Modifier
-                                    .height(46.dp)
-                                    .fillMaxWidth(0.15f)
-                                    .clip(CircleShape)
-                            )
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(text = peer.name, style = MaterialTheme.typography.titleMedium)
-                                    if (peer.lastMessageTime > 0L) {
-                                        Text(
-                                            text = formatChatTime(peer.lastMessageTime),
-                                            style = MaterialTheme.typography.labelSmall
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = if (peer.lastMessage.isNotBlank()) peer.lastMessage else peer.about,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
+            }
+        },
+        floatingActionButton = {
+            AnimatedVisibility(
+                visible = state.people.isNotEmpty() && !selecting,
+                enter = scaleIn(arrivalSpring()) + fadeIn(),
+                exit = scaleOut() + fadeOut()
+            ) {
+                ExtendedFloatingActionButton(
+                    onClick = { newGroupOpen = true },
+                    expanded = atTop,
+                    icon = { Icon(Icons.Rounded.Add, contentDescription = "New group") },
+                    text = { Text("New group", style = MaterialTheme.typography.labelLarge) },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                )
+            }
+        }
+    ) { padding ->
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(bottom = padding.calculateBottomPadding() + 96.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = padding.calculateTopPadding())
+        ) {
+            item(key = "radar", contentType = "radar") {
+                AnimatedVisibility(
+                    visible = !searching,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    RadarField(
+                        state = state,
+                        onPeerClick = onOpenPeerChat,
+                        onSeeAll = onOpenUsers,
+                        onRequestPermissions = onRequestPermissions,
+                        onScanAgain = onScanAgain,
+                        modifier = Modifier.graphicsLayer {
+                            // Slides away slower than the list, as if it sat behind it.
+                            if (listState.firstVisibleItemIndex == 0) {
+                                translationY = listState.firstVisibleItemScrollOffset * 0.4f
+                                alpha = 1f - (listState.firstVisibleItemScrollOffset / size.height.coerceAtLeast(1f)) * 0.6f
                             }
                         }
+                    )
+                }
+            }
+            if (!state.isLoading && shown.isEmpty()) {
+                item(key = "empty") {
+                    EmptyNote(
+                        if (query.isNotBlank()) "No chats match \"${query.trim()}\"."
+                        else "Your chats will appear here. When someone nearby opens BitChat, tap them to say hello."
+                    )
+                }
+            }
+            items(shown, key = { it.id }, contentType = { "conversation" }) { conversation ->
+                val isSelected = conversation.id in selectedIds
+                val toggle = {
+                    selectedIds = if (isSelected) selectedIds - conversation.id else selectedIds + conversation.id
+                }
+                ConversationRow(
+                    conversation = conversation,
+                    selected = isSelected,
+                    onClick = {
+                        when {
+                            selecting -> toggle()
+                            conversation.isGroup -> onOpenGroupChat(conversation.id)
+                            else -> onOpenPeerChat(conversation.id)
+                        }
+                    },
+                    onLongClick = toggle,
+                    modifier = Modifier
+                        .animateItem()
+                        .background(MaterialTheme.colorScheme.background)
+                )
+            }
+        }
+    }
+
+    if (confirmDelete && selecting) {
+        DeleteDialog(
+            conversations = selected,
+            onConfirm = {
+                onDelete(selected)
+                selectedIds = emptyList()
+                confirmDelete = false
+            },
+            onDismiss = { confirmDelete = false }
+        )
+    }
+    if (newGroupOpen) {
+        NewGroupSheet(
+            people = state.people,
+            onCreate = { name, members ->
+                newGroupOpen = false
+                onCreateGroup(name, members)
+            },
+            onDismiss = { newGroupOpen = false }
+        )
+    }
+}
+
+private enum class BarMode { TITLE, SEARCH, SELECTION }
+
+@Composable
+private fun TitleBar(
+    onSearch: () -> Unit,
+    onOpenUsers: () -> Unit,
+    onOpenStatus: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    FieldTopBar(
+        title = { Text("BitChat", style = MaterialTheme.typography.headlineMedium) },
+        actions = {
+            IconButton(onClick = onSearch) { Icon(Icons.Rounded.Search, contentDescription = "Search chats") }
+            IconButton(onClick = onOpenStatus) { Icon(Icons.Rounded.DonutLarge, contentDescription = "Status") }
+            IconButton(onClick = onOpenUsers) { Icon(Icons.Rounded.Group, contentDescription = "People") }
+            IconButton(onClick = onOpenSettings) { Icon(Icons.Rounded.Settings, contentDescription = "Settings") }
+        }
+    )
+}
+
+@Composable
+private fun SearchBar(query: String, onQueryChange: (String) -> Unit, onClose: () -> Unit) {
+    val colors = MaterialTheme.bitChat
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    FieldTopBar(
+        title = {
+            Box(contentAlignment = Alignment.CenterStart) {
+                if (query.isEmpty()) {
+                    Text("Search chats", style = MaterialTheme.typography.bodyLarge, color = colors.onFieldMuted)
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onField),
+                    cursorBrush = SolidColor(colors.live),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focus)
+                        .semantics { contentDescription = "Search chats" }
+                )
+            }
+        },
+        navigationIcon = { Icon(Icons.Rounded.Search, null, Modifier.padding(12.dp)) },
+        actions = {
+            IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, contentDescription = "Close search") }
+        }
+    )
+}
+
+@Composable
+private fun SelectionBar(count: Int, onDelete: () -> Unit, onClose: () -> Unit) {
+    FieldTopBar(
+        title = { Text("$count selected", style = MaterialTheme.typography.titleLarge) },
+        navigationIcon = {
+            IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, contentDescription = "Clear selection") }
+        },
+        actions = {
+            IconButton(onClick = onDelete) { Icon(Icons.Rounded.Delete, contentDescription = "Delete selected chats") }
+        }
+    )
+}
+
+@Composable
+private fun RadarField(
+    state: ChatListState,
+    onPeerClick: (String) -> Unit,
+    onSeeAll: () -> Unit,
+    onRequestPermissions: () -> Unit,
+    onScanAgain: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.bitChat
+    val inRange = state.people.filter { it.isInRange }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
+            .background(colors.field)
+            .padding(bottom = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Radar(
+            you = state.yourName,
+            yourPhotoUri = state.yourPhotoUri,
+            peers = remember(inRange) { inRange.map { RadarPeer(it.id, it.name, it.isConnected) } },
+            isScanning = state.isScanning,
+            onPeerClick = onPeerClick
+        )
+        val (message, action) = when {
+            !state.permissionsGranted ->
+                "BitChat finds people over Bluetooth and Wi-Fi. Allow access to see who is around." to
+                    ("Allow access" to onRequestPermissions)
+
+            state.radioError != null -> state.radioError to ("Scan again" to onScanAgain)
+            inRange.size > RADAR_CAPACITY -> "${inRange.size} people in range" to ("See everyone" to onSeeAll)
+            inRange.isNotEmpty() -> {
+                val people = if (inRange.size == 1) "1 person in range" else "${inRange.size} people in range"
+                val connected = inRange.count { it.isConnected }
+                (if (connected > 0) "$people, $connected connected" else people) to null
+            }
+
+            state.isScanning -> "Looking for people nearby" to null
+            else -> "Getting ready to look for people nearby" to null
+        }
+        AnimatedContent(
+            targetState = message to action?.first,
+            transitionSpec = { (slideInVertically { it / 2 } + fadeIn()) togetherWith fadeOut() },
+            label = "range status",
+            modifier = Modifier.padding(top = 14.dp)
+        ) { (text, actionLabel) ->
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 32.dp)
+            ) {
+                Text(
+                    text,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.onField,
+                    textAlign = TextAlign.Center
+                )
+                if (actionLabel != null) {
+                    Button(
+                        onClick = { action?.second?.invoke() },
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.onField, contentColor = colors.field)
+                    ) {
+                        Text(actionLabel)
                     }
                 }
             }
         }
+    }
+}
 
-        if (state.error != null) {
-            Text(
-                text = state.error.orEmpty(),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error
+@Composable
+private fun EmptyNote(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 40.dp, vertical = 36.dp)
+    )
+}
+
+@Composable
+private fun ConversationRow(
+    conversation: ConversationItem,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val background by animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+        label = "row selection"
+    )
+    val unread = conversation.unreadCount > 0
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(background)
+            .combinedClickable(onLongClickLabel = "Select", onLongClick = onLongClick, onClick = onClick)
+            .semantics { this.selected = selected }
+            .heightIn(min = 76.dp)
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Box {
+            Avatar(
+                id = conversation.id,
+                name = conversation.name,
+                size = 54.dp,
+                isGroup = conversation.isGroup,
+                isLive = conversation.isConnected,
+                modifier = Modifier.sharedAvatar(conversation.id)
             )
+            androidx.compose.animation.AnimatedVisibility(
+                visible = selected,
+                enter = scaleIn(arrivalSpring()),
+                exit = scaleOut(),
+                modifier = Modifier.align(Alignment.BottomEnd)
+            ) {
+                Icon(
+                    Icons.Rounded.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier
+                        .size(22.dp)
+                        .background(MaterialTheme.colorScheme.primary, CircleShape)
+                        .padding(3.dp)
+                )
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                conversation.name,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                conversation.sentStatus?.let { DeliveryMark(it) }
+                Text(
+                    conversation.preview,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal
+                    ),
+                    color = if (unread) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (conversation.time > 0L) {
+                Text(
+                    formatWhen(context, conversation.time),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (unread) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            androidx.compose.animation.AnimatedVisibility(
+                visible = unread,
+                enter = scaleIn(arrivalSpring()),
+                exit = scaleOut() + fadeOut()
+            ) {
+                // Holds the last count while it shrinks away.
+                var count by remember { mutableStateOf(conversation.unreadCount) }
+                if (unread) count = conversation.unreadCount
+                Text(
+                    if (count > 99) "99+" else count.toString(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .widthIn(min = 22.dp)
+                        .background(MaterialTheme.colorScheme.primary, CircleShape)
+                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                        .semantics { contentDescription = "$count unread" }
+                )
+            }
         }
     }
 }
 
-private fun formatChatTime(timestamp: Long): String {
-    return SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(timestamp))
-}
-
-private fun hasNearbyPermissions(context: Context): Boolean {
-    return requiredNearbyPermissions().all { permission ->
-        ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
-    }
-}
-
-private fun requiredNearbyPermissions(): Array<String> {
-    val permissions = mutableListOf(
-        Manifest.permission.ACCESS_COARSE_LOCATION,
-        Manifest.permission.ACCESS_FINE_LOCATION
+@Composable
+private fun DeleteDialog(conversations: List<ConversationItem>, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    val hasGroup = conversations.any { it.isGroup }
+    val subject = if (conversations.size == 1) "the chat with ${conversations.first().name}" else "${conversations.size} chats"
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Delete $subject?") },
+        text = {
+            Text(
+                "Messages are removed from this phone only and can't be restored." +
+                    if (hasGroup) " You'll also leave any selected group." else ""
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
+}
 
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        permissions += Manifest.permission.BLUETOOTH_SCAN
-        permissions += Manifest.permission.BLUETOOTH_CONNECT
-        permissions += Manifest.permission.BLUETOOTH_ADVERTISE
+@Composable
+private fun NewGroupSheet(
+    people: List<PersonItem>,
+    onCreate: (String, Set<String>) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var name by rememberSaveable { mutableStateOf("") }
+    var members by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
+        Column {
+            Text(
+                "New group",
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+            )
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it.take(40) },
+                label = { Text("Group name") },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+            )
+            Box(Modifier.height(8.dp))
+            LazyColumn(Modifier.weight(1f, fill = false)) {
+                items(people, key = { it.id }) { person ->
+                    SelectablePersonRow(
+                        id = person.id,
+                        name = person.name,
+                        detail = if (person.isInRange) "In range" else person.about,
+                        selected = person.id in members,
+                        onSelectedChange = { members = if (it) members + person.id else members - person.id }
+                    )
+                }
+            }
+            Button(
+                onClick = { onCreate(name, members.toSet()) },
+                enabled = members.isNotEmpty(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp)
+            ) {
+                Text("Create group")
+            }
+        }
     }
-
-
-    return permissions.toTypedArray()
 }
-
-private fun requiresNotificationPermission(): Boolean {
-    return Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-}
-
-private fun hasNotificationPermission(context: Context): Boolean {
-    if (!requiresNotificationPermission()) return true
-    return ContextCompat.checkSelfPermission(
-        context,
-        Manifest.permission.POST_NOTIFICATIONS
-    ) == PackageManager.PERMISSION_GRANTED
-}
-

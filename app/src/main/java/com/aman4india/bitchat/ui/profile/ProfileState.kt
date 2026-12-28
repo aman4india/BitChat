@@ -6,6 +6,7 @@ data class ProfileState(
     val about: String = "",
     val profilePictureUri: String? = null,
     val shareProfileDuringDiscovery: Boolean = true,
-    val isLoading: Boolean = false,
-    val isSaved: Boolean = false
-)
+    val isSaving: Boolean = false
+) {
+    val canSave: Boolean get() = name.isNotBlank() && !isSaving
+}

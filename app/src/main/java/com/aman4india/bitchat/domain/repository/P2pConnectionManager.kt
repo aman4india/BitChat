@@ -1,28 +1,31 @@
 package com.aman4india.bitchat.domain.repository
 
+import android.net.Uri
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import java.io.File
 
 data class P2pPeer(
     val endpointId: String,
     val endpointName: String
 )
 
-sealed interface P2pConnectionState {
-    data object Idle : P2pConnectionState
-    data object Advertising : P2pConnectionState
-    data object Discovering : P2pConnectionState
-    data class Active(val connectedPeerIds: Set<String>) : P2pConnectionState
-    data class Error(val reason: String) : P2pConnectionState
-}
+/**
+ * Advertising, discovery and each link run independently of one another, so a problem with one of
+ * them ([error]) never hides the links that are still up.
+ */
+data class P2pConnectionState(
+    val isAdvertising: Boolean = false,
+    val isDiscovering: Boolean = false,
+    val connectedPeerIds: Set<String> = emptySet(),
+    val connectingPeerIds: Set<String> = emptySet(),
+    val error: String? = null
+)
 
 sealed interface P2pEvent {
-    data class PeerFound(val peer: P2pPeer) : P2pEvent
-    data class PeerLost(val endpointId: String) : P2pEvent
     data class Connected(val endpointId: String) : P2pEvent
-    data class Disconnected(val endpointId: String) : P2pEvent
     data class MessageReceived(val endpointId: String, val message: String) : P2pEvent
-    data class FileReceived(val endpointId: String, val token: String, val fileUri: String) : P2pEvent
+    data class FileReceived(val endpointId: String, val token: String, val fileUri: Uri) : P2pEvent
 }
 
 interface P2pConnectionManager {
@@ -30,13 +33,16 @@ interface P2pConnectionManager {
     val discoveredPeers: StateFlow<List<P2pPeer>>
     val events: Flow<P2pEvent>
 
+    /** Makes this device visible as [localEndpointName], replacing any earlier name. */
     fun startAdvertising(localEndpointName: String)
     fun startDiscovery()
     fun connect(endpointId: String)
     suspend fun sendMessage(endpointId: String, message: String): Result<Unit>
-    suspend fun sendFile(endpointId: String, fileUri: String, token: String): Result<Unit>
-    suspend fun broadcastMessage(message: String): Result<Unit>
-    fun disconnect(endpointId: String)
+
+    /**
+     * Sends [file], preceded by the message [describe] builds from the transfer's token. The
+     * receiver gets the same token with the file, which ties the two together.
+     */
+    suspend fun sendFile(endpointId: String, file: File, describe: (token: String) -> String): Result<Unit>
     fun stopAll()
 }
-

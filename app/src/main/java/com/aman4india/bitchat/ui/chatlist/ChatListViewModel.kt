@@ -2,25 +2,28 @@ package com.aman4india.bitchat.ui.chatlist
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.aman4india.bitchat.data.local.UnreadCount
+import com.aman4india.bitchat.domain.model.ChatMessage
+import com.aman4india.bitchat.domain.model.DEFAULT_DISPLAY_NAME
 import com.aman4india.bitchat.domain.model.DiscoveryProfile
 import com.aman4india.bitchat.domain.model.DiscoveryProfileCodec
-import com.aman4india.bitchat.domain.model.P2pPayloadCodec
-import com.aman4india.bitchat.domain.model.P2pPayloadEnvelope
-import com.aman4india.bitchat.domain.model.P2pPayloadKind
-import com.aman4india.bitchat.domain.model.MessageType
+import com.aman4india.bitchat.domain.model.GroupPreview
 import com.aman4india.bitchat.domain.model.User
+import com.aman4india.bitchat.domain.model.messagePreview
 import com.aman4india.bitchat.domain.repository.GroupRepository
 import com.aman4india.bitchat.domain.repository.MessageRepository
 import com.aman4india.bitchat.domain.repository.P2pConnectionManager
 import com.aman4india.bitchat.domain.repository.P2pConnectionState
-import com.aman4india.bitchat.domain.repository.P2pEvent
 import com.aman4india.bitchat.domain.repository.UserRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -36,260 +39,158 @@ class ChatListViewModel @Inject constructor(
     private val _state = MutableStateFlow(ChatListState())
     val state: StateFlow<ChatListState> = _state.asStateFlow()
 
-    private var groupsJob: Job? = null
-    private var p2pEventsJob: Job? = null
-    private var discoveryJob: Job? = null
-    private var connectionStateJob: Job? = null
-    private var localUser: User? = null
-    private var nearbyPermissionsGranted: Boolean = false
-    private var nearbyStarted: Boolean = false
+    private val permissionsGranted = MutableStateFlow(false)
 
     init {
-        bootstrap()
-    }
-
-    fun createGroup(name: String, selectedMemberIds: Set<String>) {
         viewModelScope.launch {
-            val state = _state.value
-            if (state.localUserId.isBlank()) return@launch
-            val peerIds = selectedMemberIds.toList()
-            if (peerIds.isEmpty()) {
-                _state.update { it.copy(error = "No peers available for a group yet") }
-                return@launch
-            }
-
-            groupRepository.createGroup(
-                name = name.ifBlank { "Group ${state.groups.size + 1}" },
-                createdByUserId = state.localUserId,
-                memberIds = peerIds
-            )
-            _state.update { it.copy(error = null) }
-        }
-    }
-
-    fun connectToPeer(peerId: String) {
-        if (peerId.isBlank()) return
-        viewModelScope.launch {
-            val endpointId = userRepository.getUserById(peerId)?.endpointId ?: peerId
-            p2pConnectionManager.connect(endpointId)
-        }
-    }
-
-    fun deleteDirectChat(peerId: String) {
-        val localUserId = _state.value.localUserId
-        if (localUserId.isBlank() || peerId.isBlank()) return
-        viewModelScope.launch {
-            messageRepository.deleteDirectConversation(localUserId, peerId)
-        }
-    }
-
-    fun deleteGroupChat(groupId: String) {
-        if (groupId.isBlank()) return
-        viewModelScope.launch {
-            messageRepository.deleteGroupMessages(groupId)
-            groupRepository.deleteGroup(groupId)
-        }
-    }
-
-    private fun bootstrap() {
-        viewModelScope.launch {
-            val local = userRepository.getLocalUser()
-            val localUserId = local?.id.orEmpty()
-            if (localUserId.isBlank()) {
-                _state.update { it.copy(isLoading = false, error = "Create profile to load chats") }
-                return@launch
-            }
-            localUser = local
-            _state.update { it.copy(localUserId = localUserId) }
-            messageRepository.startHybridSync(localUserId)
-            observeNearbyConnectionState()
-            maybeStartLocalDiscovery()
-            observeP2pProfiles()
-            observePeersAndGroups(localUserId)
-        }
-    }
-
-    private fun observeNearbyConnectionState() {
-        connectionStateJob?.cancel()
-        connectionStateJob = viewModelScope.launch {
-            p2pConnectionManager.connectionState.collect { connectionState ->
-                if (connectionState is P2pConnectionState.Error) {
-                    _state.update { it.copy(error = connectionState.reason) }
+            val localUser = userRepository.observeLocalUser().filterNotNull()
+            launch {
+                localUser.collect { user ->
+                    _state.update { it.copy(yourName = user.name, yourPhotoUri = user.profilePictureUri) }
                 }
             }
-        }
-    }
-
-    fun onNearbyPermissionsChanged(granted: Boolean) {
-        nearbyPermissionsGranted = granted
-        _state.update { it.copy(nearbyPermissionsGranted = granted) }
-        if (granted) {
-            maybeStartLocalDiscovery()
-        } else {
-            nearbyStarted = false
-            _state.update { it.copy(error = "Grant Nearby and Location permissions to discover peers") }
-        }
-    }
-
-    private fun maybeStartLocalDiscovery() {
-        val user = localUser ?: return
-        if (!nearbyPermissionsGranted || nearbyStarted) return
-        startLocalDiscovery(user)
-        nearbyStarted = true
-        _state.update { it.copy(error = null) }
-    }
-
-    private fun startLocalDiscovery(user: User) {
-        val endpointName = if (user.shareProfileDuringDiscovery == true) {
-            DiscoveryProfileCodec.encode(
-                DiscoveryProfile(
-                    name = user.name,
-                    age = user.age,
-                    about = user.about
-                )
-            )
-        } else {
-            DiscoveryProfileCodec.encode(DiscoveryProfile(name = "BitChat User", age = null, about = null))
-        }
-
-        p2pConnectionManager.startAdvertising(endpointName)
-        p2pConnectionManager.startDiscovery()
-    }
-
-    private fun observeP2pProfiles() {
-        discoveryJob?.cancel()
-        discoveryJob = viewModelScope.launch {
-            p2pConnectionManager.discoveredPeers.collect { peers ->
-                peers.forEach { peer ->
-                    val profile = DiscoveryProfileCodec.decode(peer.endpointName)
-                    userRepository.reconcilePeerIdentity(
-                        endpointId = peer.endpointId,
-                        stableId = null,
-                        name = profile?.name ?: peer.endpointName,
-                        age = profile?.age ?: 0,
-                        about = profile?.about.orEmpty(),
-                        profilePictureUri = null
-                    )
+            launch {
+                localUser.map { it.id }.distinctUntilChanged().collect { id ->
+                    messageRepository.startSync(id)
                 }
             }
-        }
-
-        p2pEventsJob?.cancel()
-        p2pEventsJob = viewModelScope.launch {
-            p2pConnectionManager.events.collect { event ->
-                when (event) {
-                    is P2pEvent.Connected -> shareLocalProfile(event.endpointId)
-                    is P2pEvent.MessageReceived -> handlePossibleProfileShare(event)
-                    is P2pEvent.Disconnected -> userRepository.handlePeerDisconnected(event.endpointId)
-                    is P2pEvent.PeerLost -> userRepository.handlePeerDisconnected(event.endpointId)
-                    else -> Unit
-                }
-            }
-        }
-    }
-
-    private fun shareLocalProfile(endpointId: String) {
-        val user = localUser ?: return
-        if (!user.shareProfileDuringDiscovery) return
-
-        val payload = P2pPayloadEnvelope(
-            kind = P2pPayloadKind.PROFILE_SHARE,
-            messageId = "profile-${user.id}",
-            senderId = user.id,
-            displayName = user.name,
-            age = user.age,
-            about = user.about,
-            profilePictureUri = user.profilePictureUri
-        )
-        viewModelScope.launch {
-            p2pConnectionManager.sendMessage(endpointId, P2pPayloadCodec.encode(payload))
-                .onFailure {
-                    _state.update { state ->
-                        state.copy(error = it.message ?: "Unable to share profile with peer")
+            launch {
+                // Also re-advertises when the profile is edited, so others see the new name.
+                combine(localUser.map(::endpointName).distinctUntilChanged(), permissionsGranted, ::Pair)
+                    .collect { (name, granted) ->
+                        if (granted) {
+                            p2pConnectionManager.startAdvertising(name)
+                            p2pConnectionManager.startDiscovery()
+                        }
                     }
+            }
+            launch {
+                p2pConnectionManager.connectionState.collect { connection ->
+                    _state.update { it.copy(isScanning = connection.isDiscovering, radioError = connection.error) }
                 }
+            }
+            observeConversations(localUserId = localUser.map { it.id }.distinctUntilChanged().first())
         }
     }
 
-    private suspend fun handlePossibleProfileShare(event: P2pEvent.MessageReceived) {
-        val payload = P2pPayloadCodec.decode(event.message) ?: return
-        if (payload.kind != P2pPayloadKind.PROFILE_SHARE) return
+    private suspend fun observeConversations(localUserId: String) {
+        combine(
+            userRepository.getPeers(),
+            groupRepository.observeGroupsForUser(localUserId),
+            messageRepository.getLatestMessages(localUserId),
+            messageRepository.getUnreadCounts(localUserId),
+            p2pConnectionManager.connectionState
+        ) { peers, groups, latest, unread, connection ->
+            peers.map { it.toPerson(connection) } to
+                buildConversations(localUserId, peers, groups, latest, unread, connection)
+        }.collect { (people, conversations) ->
+            _state.update { it.copy(people = people, conversations = conversations, isLoading = false) }
+        }
+    }
 
-        userRepository.reconcilePeerIdentity(
-            endpointId = event.endpointId,
-            stableId = payload.senderId,
-            name = payload.displayName ?: "BitChat User",
-            age = payload.age ?: 0,
-            about = payload.about.orEmpty(),
-            profilePictureUri = payload.profilePictureUri
-        )
+    fun onPermissionsChanged(granted: Boolean) {
+        permissionsGranted.value = granted
+        _state.update { it.copy(permissionsGranted = granted) }
+    }
+
+    fun scanAgain() {
+        viewModelScope.launch {
+            val user = userRepository.getLocalUser() ?: return@launch
+            p2pConnectionManager.startAdvertising(endpointName(user))
+            p2pConnectionManager.startDiscovery()
+        }
+    }
+
+    fun createGroup(name: String, memberIds: Set<String>, onCreated: (String) -> Unit) {
+        if (memberIds.isEmpty()) return
+        val fallbackName = _state.value.people
+            .filter { it.id in memberIds }
+            .joinToString(", ") { it.name.substringBefore(' ') }
+        viewModelScope.launch {
+            messageRepository.createGroup(name.trim().ifBlank { fallbackName }, memberIds)?.let(onCreated)
+        }
+    }
+
+    fun delete(conversations: List<ConversationItem>) {
+        viewModelScope.launch {
+            conversations.forEach {
+                if (it.isGroup) messageRepository.leaveGroup(it.id) else messageRepository.deleteDirectConversation(it.id)
+            }
+        }
     }
 
     override fun onCleared() {
-        super.onCleared()
         p2pConnectionManager.stopAll()
     }
 
-    private fun observePeersAndGroups(localUserId: String) {
-        groupsJob?.cancel()
-        groupsJob = viewModelScope.launch {
-            combine(
-                userRepository.getPeers(),
-                groupRepository.observeGroupsForUser(localUserId),
-                messageRepository.getAllDirectMessagesForUser(localUserId)
-            ) { peers, groups, directMessages ->
-                Triple(peers, groups, directMessages)
-            }.collect { (peers, groups, directMessages) ->
-                val lastMessageByPeer = directMessages
-                    .groupBy { message ->
-                        if (message.senderId == localUserId) message.receiverId else message.senderId
-                    }
-                    .mapValues { (_, messages) ->
-                        messages.maxByOrNull { message -> message.timestamp }
-                    }
-
-                val peerItems = peers
-                    .filter { peer -> peer.id.isNotBlank() }
-                    .map { peer ->
-                        val lastMessage = lastMessageByPeer[peer.id]
-                        PeerListItem(
-                            id = peer.id,
-                            name = peer.name,
-                            about = peer.about,
-                            profilePictureUri = peer.profilePictureUri,
-                            lastMessage = when (lastMessage?.messageType) {
-                                MessageType.IMAGE -> "Photo"
-                                MessageType.VIDEO -> "Video"
-                                MessageType.AUDIO -> "Audio"
-                                MessageType.FILE -> "File"
-                                MessageType.TEXT, null -> lastMessage?.content.orEmpty()
-                            },
-                            lastMessageTime = lastMessage?.timestamp ?: 0L,
-                            lastSeen = peer.lastSeen
-                        )
-                    }
-
-                val dedupedPeers = peerItems
-                    .distinctBy { peer -> peer.id }
-                    .sortedByDescending { peer ->
-                        maxOf(peer.lastMessageTime, peer.lastSeen)
-                    }
-
-                _state.update {
-                    it.copy(
-                        peers = dedupedPeers,
-                        groups = groups.map { group ->
-                            GroupListItem(
-                                id = group.id,
-                                name = group.name,
-                                memberCount = group.memberCount
-                            )
-                        },
-                        isLoading = false
-                    )
-                }
-            }
+    private fun endpointName(user: User): String = DiscoveryProfileCodec.encode(
+        if (user.shareProfileDuringDiscovery) {
+            DiscoveryProfile(name = user.name, age = user.age, about = user.about, userId = user.id)
+        } else {
+            DiscoveryProfile(name = DEFAULT_DISPLAY_NAME, age = null, about = null)
         }
-    }
+    )
 }
 
+private fun User.toPerson(connection: P2pConnectionState) = PersonItem(
+    id = id,
+    name = name,
+    about = about,
+    isInRange = endpointId != null,
+    isConnected = endpointId != null && endpointId in connection.connectedPeerIds
+)
+
+/** Conversations with messages come first, newest on top; then people in range; then everyone else. */
+internal fun buildConversations(
+    localUserId: String,
+    peers: List<User>,
+    groups: List<GroupPreview>,
+    latest: List<ChatMessage>,
+    unread: List<UnreadCount>,
+    connection: P2pConnectionState
+): List<ConversationItem> {
+    val latestById = latest.associateBy {
+        it.groupId ?: if (it.senderId == localUserId) it.receiverId else it.senderId
+    }
+    val unreadById = unread.associate { it.conversationId to it.count }
+    val names = peers.associate { it.id to it.name }
+
+    val direct = peers.map { peer ->
+        val message = latestById[peer.id]
+        val person = peer.toPerson(connection)
+        ConversationItem(
+            id = peer.id,
+            name = peer.name,
+            isGroup = false,
+            preview = message?.let { messagePreview(it.messageType, it.content) }
+                ?: peer.about.ifBlank { if (person.isInRange) "In range" else "" },
+            time = message?.timestamp ?: 0L,
+            unreadCount = unreadById[peer.id] ?: 0,
+            isInRange = person.isInRange,
+            isConnected = person.isConnected,
+            sentStatus = message?.takeIf { it.senderId == localUserId }?.deliveryStatus
+        )
+    }
+    val grouped = groups.map { group ->
+        val message = latestById[group.id]
+        val isMine = message?.senderId == localUserId
+        ConversationItem(
+            id = group.id,
+            name = group.name,
+            isGroup = true,
+            preview = message?.let {
+                val text = messagePreview(it.messageType, it.content)
+                if (isMine) text else names[it.senderId]?.let { name -> "${name.substringBefore(' ')}: $text" } ?: text
+            } ?: "${group.memberCount} members",
+            time = message?.timestamp ?: 0L,
+            unreadCount = unreadById[group.id] ?: 0,
+            sentStatus = message?.takeIf { isMine }?.deliveryStatus
+        )
+    }
+    return (direct + grouped).sortedWith(
+        compareByDescending<ConversationItem> { it.time }
+            .thenByDescending { it.isConnected }
+            .thenByDescending { it.isInRange }
+            .thenBy { it.name.lowercase() }
+    )
+}
