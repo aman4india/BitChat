@@ -140,7 +140,7 @@ private fun User.toPerson(connection: P2pConnectionState) = PersonItem(
     isConnected = endpointId != null && endpointId in connection.connectedPeerIds
 )
 
-/** Conversations with messages come first, newest on top; then people in range; then everyone else. */
+/** Conversations with messages come first, newest on top; then people in range. */
 internal fun buildConversations(
     localUserId: String,
     peers: List<User>,
@@ -155,7 +155,8 @@ internal fun buildConversations(
     val unreadById = unread.associate { it.conversationId to it.count }
     val names = peers.associate { it.id to it.name }
 
-    val direct = peers.map { peer ->
+    // People who are away and never wrote are on the People screen.
+    val direct = peers.filter { it.endpointId != null || it.id in latestById }.map { peer ->
         val message = latestById[peer.id]
         val person = peer.toPerson(connection)
         ConversationItem(

@@ -3,7 +3,11 @@ package com.aman4india.bitchat
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -15,12 +19,10 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import com.aman4india.bitchat.domain.model.DeliveryStatus
 import com.aman4india.bitchat.domain.model.MessageType
 import com.aman4india.bitchat.domain.model.Status
+import com.aman4india.bitchat.domain.repository.InternetRelayState
 import com.aman4india.bitchat.ui.chatlist.ChatListContent
 import com.aman4india.bitchat.ui.chatlist.ChatListState
 import com.aman4india.bitchat.ui.chatlist.ConversationItem
@@ -33,6 +35,7 @@ import com.aman4india.bitchat.ui.conversation.MessageItem
 import com.aman4india.bitchat.ui.profile.ProfileActions
 import com.aman4india.bitchat.ui.profile.ProfileContent
 import com.aman4india.bitchat.ui.profile.ProfileState
+import com.aman4india.bitchat.ui.settings.InternetDelivery
 import com.aman4india.bitchat.ui.status.StatusContent
 import com.aman4india.bitchat.ui.status.StatusState
 import com.aman4india.bitchat.ui.status.StatusThread
@@ -40,6 +43,7 @@ import com.aman4india.bitchat.ui.theme.BitChatTheme
 import com.aman4india.bitchat.ui.users.UserPresenceItem
 import com.aman4india.bitchat.ui.users.UsersPresenceContent
 import com.aman4india.bitchat.ui.users.UsersPresenceState
+import java.io.File
 import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -48,7 +52,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
 
 /** Drives each screen with sample data. Set SHOTS to a folder to also save what they look like. */
 @RunWith(RobolectricTestRunner::class)
@@ -214,6 +217,21 @@ class ScreensTest {
         settle()
         compose.onNodeWithText("Saved. Sends when Priya is back in range.").assertIsDisplayed()
         shot("chat-waiting")
+        state = state.copy(canUseInternet = true, subtitle = "Over the internet")
+        settle()
+        shot("chat-internet")
+        compose.onNodeWithText("Saved. Sends when you're online or Priya is back in range.").assertIsDisplayed()
+    }
+
+    @Test
+    fun `internet delivery can be switched off`() {
+        var state by mutableStateOf(InternetRelayState(connectedRelays = 4))
+        show { Surface { InternetDelivery(state, { state = state.copy(isEnabled = it) }) } }
+        compose.onNodeWithText("Connected to 4 relays.", substring = true).assertIsDisplayed()
+        shot("internet-delivery")
+        compose.onNodeWithText("Reach people out of range", substring = true).performClick()
+        settle()
+        compose.onNodeWithText("Off. Messages wait until people are in range.", substring = true).assertIsDisplayed()
     }
 
     @Test
@@ -256,7 +274,10 @@ class ScreensTest {
                         UserPresenceItem("p1", "Priya Sharma", "At the cafe till 6", LinkState.CONNECTED, now),
                         UserPresenceItem("p2", "Ravi Kumar", "Trekking this weekend", LinkState.IN_RANGE, now)
                     ),
-                    outOfRange = listOf(UserPresenceItem("p4", "Kabir Singh", "Busy", LinkState.OUT_OF_RANGE, now - 7_200_000)),
+                    outOfRange = listOf(
+                        UserPresenceItem("p4", "Kabir Singh", "Busy", LinkState.OUT_OF_RANGE, now - 7_200_000),
+                        UserPresenceItem("p5", "Divya Rao", "", LinkState.OUT_OF_RANGE, 0)
+                    ),
                     isLoading = false
                 ),
                 {}, {}

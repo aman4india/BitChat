@@ -27,12 +27,18 @@ data class P2pPayloadEnvelope(
     val groupName: String? = null,
     /** Everyone in the group, so that a receiver can build a group it has not seen before. */
     val memberIds: List<String> = emptyList(),
+    /** How to reach group members the receiver may never have met. */
+    val introductions: List<Introduction> = emptyList(),
+    /** The sender's public key for messages over the internet. */
+    val relayKey: String? = null,
     val fileToken: String? = null,
     val fileName: String? = null,
     val mimeType: String? = null,
     val messageType: MessageType = MessageType.TEXT,
     val timestamp: Long = System.currentTimeMillis()
 )
+
+data class Introduction(val id: String, val name: String, val relayKey: String)
 
 object P2pPayloadCodec {
     fun encode(payload: P2pPayloadEnvelope): String {
@@ -48,6 +54,10 @@ object P2pPayloadCodec {
             .put("about", payload.about)
             .put("groupName", payload.groupName)
             .put("memberIds", JSONArray(payload.memberIds))
+            .put("introductions", JSONArray(payload.introductions.map {
+                JSONObject().put("id", it.id).put("name", it.name).put("relayKey", it.relayKey)
+            }))
+            .put("relayKey", payload.relayKey)
             .put("fileToken", payload.fileToken)
             .put("fileName", payload.fileName)
             .put("mimeType", payload.mimeType)
@@ -71,6 +81,8 @@ object P2pPayloadCodec {
                 about = json.optNullableString("about"),
                 groupName = json.optNullableString("groupName"),
                 memberIds = json.optJSONArray("memberIds").toStringList(),
+                introductions = json.optJSONArray("introductions").toIntroductions(),
+                relayKey = json.optNullableString("relayKey"),
                 fileToken = json.optNullableString("fileToken"),
                 fileName = json.optNullableString("fileName"),
                 mimeType = json.optNullableString("mimeType"),
@@ -84,6 +96,12 @@ object P2pPayloadCodec {
 private fun JSONObject.optNullableString(key: String): String? {
     if (isNull(key)) return null
     return optString(key).takeIf { it.isNotBlank() && it != "null" }
+}
+
+private fun JSONArray?.toIntroductions(): List<Introduction> {
+    if (this == null) return emptyList()
+    return (0 until length()).mapNotNull { optJSONObject(it) }
+        .map { Introduction(it.optString("id"), it.optString("name"), it.optString("relayKey")) }
 }
 
 private fun JSONArray?.toStringList(): List<String> {

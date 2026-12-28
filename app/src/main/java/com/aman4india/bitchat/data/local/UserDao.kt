@@ -27,6 +27,13 @@ interface UserDao {
     @Upsert
     suspend fun upsertUser(user: User)
 
+    /** The first key someone gives us stays: another phone claiming to be them must not replace it. */
+    @Query("UPDATE users SET relayKey = :key, relayKeyFromOwner = 1 WHERE id = :userId AND isLocalUser = 0 AND (relayKey IS NULL OR relayKeyFromOwner = 0)")
+    suspend fun setKeyFromOwner(userId: String, key: String)
+
+    @Query("UPDATE users SET relayKey = :key WHERE id = :userId AND isLocalUser = 0 AND relayKey IS NULL")
+    suspend fun setKeyFromGroup(userId: String, key: String)
+
     @Query("DELETE FROM users WHERE id = :userId AND isLocalUser = 0")
     suspend fun deletePeerById(userId: String)
 

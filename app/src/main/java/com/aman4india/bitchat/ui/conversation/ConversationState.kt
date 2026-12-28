@@ -13,6 +13,8 @@ data class ConversationState(
     val subtitle: String = "",
     val link: LinkState = LinkState.OUT_OF_RANGE,
     val isGroup: Boolean = false,
+    /** Whether texts can reach the other side over the internet when they are out of range. */
+    val canUseInternet: Boolean = false,
     /** Null until loaded, so an empty chat can be told apart from one still loading. */
     val messages: List<MessageItem>? = null,
     val input: String = "",

@@ -1,5 +1,6 @@
 package com.aman4india.bitchat.domain.model
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -13,5 +14,10 @@ data class User(
     val profilePictureUri: String?,
     val shareProfileDuringDiscovery: Boolean = true,
     val isLocalUser: Boolean = false,
-    val lastSeen: Long = System.currentTimeMillis()
+    /** 0 for people we only know through a shared group. */
+    val lastSeen: Long = System.currentTimeMillis(),
+    /** Public key for encrypted messages over the internet. */
+    val relayKey: String? = null,
+    /** True when they gave us the key themselves, rather than someone in a shared group. */
+    @ColumnInfo(defaultValue = "0") val relayKeyFromOwner: Boolean = false
 )

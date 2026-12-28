@@ -5,6 +5,7 @@ import androidx.room.Room
 import com.aman4india.bitchat.data.local.BitChatDatabase
 import com.aman4india.bitchat.data.local.GroupDao
 import com.aman4india.bitchat.data.local.MessageDao
+import com.aman4india.bitchat.data.local.SeenRelayEventDao
 import com.aman4india.bitchat.data.local.StatusDao
 import com.aman4india.bitchat.data.local.UserDao
 import dagger.Module
@@ -39,6 +40,9 @@ object DatabaseModule {
 
     @Provides
     fun provideGroupDao(db: BitChatDatabase): GroupDao = db.groupDao
+
+    @Provides
+    fun provideSeenRelayEventDao(db: BitChatDatabase): SeenRelayEventDao = db.seenRelayEventDao
 
     @Provides
     fun provideStatusDao(db: BitChatDatabase): StatusDao = db.statusDao

@@ -6,11 +6,6 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
-// Allow local builds to run even when Firebase config is not checked in.
-if (file("google-services.json").exists()) {
-    apply(plugin = "com.google.gms.google-services")
-}
-
 android {
     namespace = "com.aman4india.bitchat"
     compileSdk = 35
@@ -74,22 +69,22 @@ dependencies {
     // Navigation
     implementation(libs.androidx.navigation.compose)
 
-    // Firebase
-    implementation(platform(libs.firebase.bom))
-    implementation(libs.firebase.analytics)
-    implementation(libs.firebase.auth)
-    implementation(libs.firebase.firestore)
-    implementation(libs.firebase.storage)
     implementation(libs.kotlinx.coroutines.play.services)
 
     // Nearby Connections (P2P) - Fixed reference
     implementation(libs.google.play.services.nearby)
+
+    // Encrypted messages over public relays
+    implementation(libs.okhttp)
+    implementation(libs.secp256k1.android)
 
     // Image Loading - Fixed reference
     implementation(libs.coil.compose)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
+    testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.secp256k1.jvm)
     testImplementation(libs.androidx.test.core)
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.compose.ui.test.junit4)

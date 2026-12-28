@@ -127,7 +127,7 @@ fun ConversationScreen(
                 .padding(padding)
         ) {
             if (state.messages != null) {
-                MessageList(state.messages, state.waitingNote(), actions.onRetry)
+                MessageList(state.messages, state::waitingNote, actions.onRetry)
                 if (state.messages.isEmpty()) CenteredNote(state.blockedReason ?: state.emptyNote())
             } else if (state.blockedReason != null) {
                 CenteredNote(state.blockedReason)
@@ -137,16 +137,18 @@ fun ConversationScreen(
 }
 
 private fun ConversationState.emptyNote(): String = when {
-    isGroup -> "No messages yet. People who are away get your messages when they're back in range."
-    link == LinkState.OUT_OF_RANGE -> "$title is out of range. Write now and it will be sent when they're back."
-    else -> "Say hello to $title. Messages go straight from your phone to theirs."
+    isGroup -> "No messages yet. People who are away get your messages when they can be reached."
+    link != LinkState.OUT_OF_RANGE -> "Say hello to $title. Messages go straight from your phone to theirs."
+    canUseInternet -> "$title is out of range. Texts go over the internet, encrypted so only the two of you can read them."
+    else -> "$title is out of range. Write now and it will be sent when they're back."
 }
 
 /** Explains a waiting message, but only while there is nobody to send it to. */
-private fun ConversationState.waitingNote(): String? = when {
-    link != LinkState.OUT_OF_RANGE -> null
-    isGroup -> "Saved. Sends when a member is back in range."
-    else -> "Saved. Sends when ${title.substringBefore(' ')} is back in range."
+private fun ConversationState.waitingNote(type: MessageType): String? {
+    if (link != LinkState.OUT_OF_RANGE) return null
+    val who = if (isGroup) "a member" else title.substringBefore(' ')
+    val online = if (canUseInternet && type == MessageType.TEXT) "you're online or " else ""
+    return "Saved. Sends when $online$who is back in range."
 }
 
 @Composable
@@ -205,7 +207,7 @@ private fun CenteredNote(text: String) {
 }
 
 @Composable
-private fun MessageList(messages: List<MessageItem>, waitingNote: String?, onRetry: (String) -> Unit) {
+private fun MessageList(messages: List<MessageItem>, waitingNote: (MessageType) -> String?, onRetry: (String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -239,7 +241,7 @@ private fun MessageList(messages: List<MessageItem>, waitingNote: String?, onRet
                         endsRun = newer?.senderId != message.senderId || !sameDay(newer.timestamp, message.timestamp),
                         animateArrival = remember { alreadyShown.add(message.id) },
                         onRetry = { onRetry(message.id) },
-                        waitingNote = waitingNote.takeIf { message.id == newestWaitingId }
+                        waitingNote = if (message.id == newestWaitingId) waitingNote(message.type) else null
                     )
                 }
             }
