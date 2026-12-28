@@ -4,33 +4,79 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import com.aman4india.bitchat.domain.model.ChatMessage
 import com.aman4india.bitchat.domain.model.DeliveryStatus
+import com.aman4india.bitchat.domain.model.TransportType
+import com.aman4india.bitchat.domain.model.canAdvanceTo
 import kotlinx.coroutines.flow.Flow
+
+data class UnreadCount(val conversationId: String, val count: Int)
 
 @Dao
 interface MessageDao {
-    @Query("SELECT * FROM messages WHERE (senderId = :userId AND receiverId = :peerId) OR (senderId = :peerId AND receiverId = :userId) ORDER BY timestamp ASC")
+    @Query("SELECT * FROM messages WHERE groupId IS NULL AND ((senderId = :userId AND receiverId = :peerId) OR (senderId = :peerId AND receiverId = :userId)) ORDER BY timestamp ASC")
     fun getChatMessages(userId: String, peerId: String): Flow<List<ChatMessage>>
 
     @Query("SELECT * FROM messages WHERE groupId = :groupId ORDER BY timestamp ASC")
     fun getGroupMessages(groupId: String): Flow<List<ChatMessage>>
 
+    /** The newest message of every direct and group conversation. */
     @Query(
-        "SELECT * FROM messages WHERE groupId IS NULL AND (senderId = :userId OR receiverId = :userId) ORDER BY timestamp DESC"
+        """
+        SELECT * FROM messages m WHERE m.id = (
+            SELECT latest.id FROM messages latest
+            WHERE COALESCE(latest.groupId, CASE WHEN latest.senderId = :userId THEN latest.receiverId ELSE latest.senderId END)
+                = COALESCE(m.groupId, CASE WHEN m.senderId = :userId THEN m.receiverId ELSE m.senderId END)
+            ORDER BY latest.timestamp DESC, latest.id DESC LIMIT 1
+        )
+        """
     )
-    fun getAllDirectMessagesForUser(userId: String): Flow<List<ChatMessage>>
+    fun getLatestMessages(userId: String): Flow<List<ChatMessage>>
+
+    @Query(
+        """
+        SELECT COALESCE(groupId, senderId) AS conversationId, COUNT(*) AS count
+        FROM messages
+        WHERE senderId != :userId AND deliveryStatus != 'READ'
+        GROUP BY COALESCE(groupId, senderId)
+        """
+    )
+    fun getUnreadCounts(userId: String): Flow<List<UnreadCount>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMessage(message: ChatMessage)
 
+    /** Returns -1 when the message was already stored. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIfNew(message: ChatMessage): Long
+
+    @Query("SELECT * FROM messages WHERE id = :messageId")
+    suspend fun getMessage(messageId: String): ChatMessage?
+
     @Query("UPDATE messages SET deliveryStatus = :status WHERE id = :messageId")
-    suspend fun updateMessageStatus(messageId: String, status: DeliveryStatus)
+    suspend fun setStatus(messageId: String, status: DeliveryStatus)
 
-    @Query("SELECT * FROM messages WHERE senderId = :senderId AND deliveryStatus = :status")
-    suspend fun getOutgoingMessagesByStatus(senderId: String, status: DeliveryStatus): List<ChatMessage>
+    @Transaction
+    suspend fun advanceStatus(messageId: String, status: DeliveryStatus) {
+        val current = getMessage(messageId)?.deliveryStatus ?: return
+        if (current.canAdvanceTo(status)) setStatus(messageId, status)
+    }
 
-    @Query("DELETE FROM messages WHERE ((senderId = :userId AND receiverId = :peerId) OR (senderId = :peerId AND receiverId = :userId))")
+    @Query("SELECT * FROM messages WHERE senderId = :senderId AND deliveryStatus = :status AND transportType = :transport ORDER BY timestamp ASC")
+    suspend fun getOutgoing(senderId: String, status: DeliveryStatus, transport: TransportType): List<ChatMessage>
+
+    /** Sends that were cut short when the process died can be offered for retry. */
+    @Query("UPDATE messages SET deliveryStatus = 'FAILED' WHERE senderId = :senderId AND deliveryStatus = 'PENDING' AND transportType = 'P2P'")
+    suspend fun failInterruptedSends(senderId: String)
+
+    @Query("SELECT * FROM messages WHERE senderId = :peerId AND receiverId = :userId AND groupId IS NULL AND deliveryStatus != 'READ'")
+    suspend fun getUnreadFrom(userId: String, peerId: String): List<ChatMessage>
+
+    @Query("UPDATE messages SET deliveryStatus = 'READ' WHERE groupId = :groupId AND senderId != :userId AND deliveryStatus != 'READ'")
+    suspend fun markGroupRead(userId: String, groupId: String)
+
+    @Query("DELETE FROM messages WHERE groupId IS NULL AND ((senderId = :userId AND receiverId = :peerId) OR (senderId = :peerId AND receiverId = :userId))")
     suspend fun deleteDirectConversation(userId: String, peerId: String)
 
     @Query("DELETE FROM messages WHERE groupId = :groupId")

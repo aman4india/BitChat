@@ -1,0 +1,137 @@
+package com.aman4india.bitchat
+
+import android.content.Context
+import android.net.Uri
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.aman4india.bitchat.data.local.BitChatDatabase
+import com.aman4india.bitchat.data.media.MediaStorage
+import com.aman4india.bitchat.data.repository.GroupRepositoryImpl
+import com.aman4india.bitchat.data.repository.InternetMessageSync
+import com.aman4india.bitchat.data.repository.MessageRepositoryImpl
+import com.aman4india.bitchat.data.repository.StatusRepositoryImpl
+import com.aman4india.bitchat.data.repository.UserRepositoryImpl
+import com.aman4india.bitchat.domain.model.ChatMessage
+import com.aman4india.bitchat.domain.model.DEFAULT_DISPLAY_NAME
+import com.aman4india.bitchat.domain.model.DiscoveryProfile
+import com.aman4india.bitchat.domain.model.DiscoveryProfileCodec
+import com.aman4india.bitchat.domain.model.User
+import com.aman4india.bitchat.domain.repository.P2pConnectionManager
+import com.aman4india.bitchat.domain.repository.P2pConnectionState
+import com.aman4india.bitchat.domain.repository.P2pEvent
+import com.aman4india.bitchat.domain.repository.P2pPeer
+import com.aman4india.bitchat.notifications.BitChatNotificationManager
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
+import java.util.UUID
+
+/** A whole BitChat install, minus the screens, with [FakeRadio] standing in for Nearby. */
+class TestPhone(val name: String, sharesProfile: Boolean = true) {
+    private val context: Context = ApplicationProvider.getApplicationContext()
+    private val db = Room.inMemoryDatabaseBuilder(context, BitChatDatabase::class.java).build()
+
+    val id = "$name-${UUID.randomUUID()}".take(36)
+    val radio = FakeRadio(
+        endpointId = "EP-$name",
+        endpointName = DiscoveryProfileCodec.encode(
+            if (sharesProfile) DiscoveryProfile(name, 20, "", id) else DiscoveryProfile(DEFAULT_DISPLAY_NAME, null, null)
+        )
+    )
+    val users = UserRepositoryImpl(db.userDao)
+    val groups = GroupRepositoryImpl(db.groupDao)
+    val statuses = StatusRepositoryImpl(db.statusDao, db.userDao, radio)
+    val media = MediaStorage(context)
+    val messages = MessageRepositoryImpl(
+        db.messageDao, radio, groups, users, statuses,
+        InternetMessageSync(context, db.messageDao, db.groupDao), media, BitChatNotificationManager(context)
+    )
+
+    init {
+        runBlocking {
+            users.saveLocalUser(User(id, null, name, 20, "", null, sharesProfile, true))
+            messages.startSync(id)
+            radio.events.subscriptionCount.first { it > 0 }
+        }
+    }
+
+    suspend fun chatWith(other: TestPhone): List<ChatMessage> = messages.getDirectMessages(id, other.id).first()
+    suspend fun groupChat(groupId: String): List<ChatMessage> = messages.getGroupMessages(groupId).first()
+    suspend fun knows(other: TestPhone): User? = users.getPeers().first().find { it.id == other.id }
+    fun close() = db.close()
+}
+
+class FakeRadio(val endpointId: String, private val endpointName: String) : P2pConnectionManager {
+    override val connectionState = MutableStateFlow(P2pConnectionState(isAdvertising = true, isDiscovering = true))
+    override val discoveredPeers = MutableStateFlow<List<P2pPeer>>(emptyList())
+    override val events = MutableSharedFlow<P2pEvent>(extraBufferCapacity = 256)
+    private val inRange = mutableMapOf<String, FakeRadio>()
+
+    fun meet(other: FakeRadio) {
+        see(other)
+        other.see(this)
+    }
+
+    private fun see(other: FakeRadio) {
+        inRange[other.endpointId] = other
+        discoveredPeers.update { it + P2pPeer(other.endpointId, other.endpointName) }
+    }
+
+    fun part(other: FakeRadio) {
+        lose(other)
+        other.lose(this)
+    }
+
+    private fun lose(other: FakeRadio) {
+        inRange -= other.endpointId
+        discoveredPeers.update { peers -> peers.filterNot { it.endpointId == other.endpointId } }
+        connectionState.update { it.copy(connectedPeerIds = it.connectedPeerIds - other.endpointId) }
+    }
+
+    override fun startAdvertising(localEndpointName: String) = Unit
+    override fun startDiscovery() = Unit
+
+    override fun connect(endpointId: String) {
+        val other = inRange[endpointId] ?: return
+        if (endpointId in connectionState.value.connectedPeerIds) return
+        connected(other)
+        other.connected(this)
+    }
+
+    private fun connected(other: FakeRadio) {
+        connectionState.update { it.copy(connectedPeerIds = it.connectedPeerIds + other.endpointId) }
+        events.tryEmit(P2pEvent.Connected(other.endpointId))
+    }
+
+    override suspend fun sendMessage(endpointId: String, message: String): Result<Unit> = runCatching {
+        check(endpointId in connectionState.value.connectedPeerIds)
+        inRange.getValue(endpointId).events.emit(P2pEvent.MessageReceived(this.endpointId, message))
+    }
+
+    override suspend fun sendFile(endpointId: String, file: File, describe: (String) -> String): Result<Unit> {
+        val token = UUID.randomUUID().toString()
+        sendMessage(endpointId, describe(token)).onFailure { return Result.failure(it) }
+        inRange.getValue(endpointId).events.emit(P2pEvent.FileReceived(this.endpointId, token, Uri.fromFile(file)))
+        return Result.success(Unit)
+    }
+
+    override fun stopAll() = Unit
+}
+
+/** Waits for background work to produce a non-null, non-empty, non-false result. */
+suspend fun <T> eventually(what: String, block: suspend () -> T?): T {
+    val result = withTimeoutOrNull(8_000) {
+        var value = block()
+        while (value == null || value == false || (value as? Collection<*>)?.isEmpty() == true) {
+            delay(20)
+            value = block()
+        }
+        value
+    }
+    return result ?: throw AssertionError("Timed out waiting for: $what")
+}

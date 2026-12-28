@@ -1,38 +1,45 @@
-# BitChat - Peer-to-Peer Mesh Chat
+# BitChat
 
-BitChat is a decentralized, serverless-first messaging application built with Jetpack Compose. It enables high-resiliency communication using Bluetooth and NFC mesh networking, with a seamless fallback to internet-based chat using Firebase.
+An Android app for chatting with people around you without internet. Phones find each other and exchange messages directly over Bluetooth and Wi-Fi, using Google's Nearby Connections. Built with Jetpack Compose.
 
-## 🚀 Core Features
+## What it does
 
-### 1. Peer-to-Peer (P2P) Networking (Main Focus)
-- **Purely Serverless:** Chat without any internet or central server dependency.
-- **Mesh Networking (Bridging):** Support for multi-hop messaging. (e.g., Device 1 → Device 2 → Device 3, where Device 2 acts as a bridge).
-- **Multiple Connections:** Maintain active links with multiple peers simultaneously.
-- **NFC Support:** Quick pairing and discovery via device tapping.
-- **Seamless Offline Use:** Designed to work perfectly even when there is no internet.
+- **Finds people in range** and shows them on a radar. Tap someone to open a chat; BitChat connects to them.
+- **Direct chats** with pending, sent, delivered and read marks. Messages that could not be delivered are sent again when that person is back in range, or when you tap them.
+- **Photos, videos, audio and files.**
+- **Group chats.** Each member receives the group from someone who already has it while they are in range of each other.
+- **Status.** Text posts that disappear after 24 hours, passed to the people you connect to.
+- **Offline history.** Profile, people, chats and groups are stored on the phone in Room.
 
-### 2. Messaging & Media (WhatsApp-like)
-- **Interactive Chat UI:** Modern bubble-based interface with delivery states (Pending, Sent, Delivered, Read).
-- **Rich Media Sharing:** Support for Files, Audio, Video, and Images as messages.
-- **Group Chats:** Create and manage groups over both P2P and Internet.
-- **Status Feature:** Share temporary updates (stories) with your local and cloud contacts.
+## Limits
 
-### 3. Profile & Persistence
-- **Local Identity:** Create a local profile with Name, Age, Photo, and "About".
-- **Local Database:** Room DB for offline-first message and peer persistence.
-- **Firebase Sync:** Fallback to cloud messaging and media storage when internet is available.
+- Messages go only to phones in direct range. They are not relayed through other phones.
+- BitChat receives messages only while it is running.
+- Connections are accepted automatically and a sender's identity is not verified, so don't use it for sensitive conversations.
+- Profile photos stay on your own phone.
+- The Firebase code in `InternetMessageSync` is not used for sending. Before turning it on, add Firebase Authentication and Firestore security rules.
+- NFC pairing is not implemented.
 
-## 🛠 Tech Stack
-- **UI:** Jetpack Compose
-- **Dependency Injection:** Hilt & Dagger
-- **Database:** Room (Local Persistence)
-- **Backend:** Firebase (Internet Fallback)
-- **Networking:** Google Nearby Connections API (for Mesh P2P)
+## Build and test
 
-## 📋 Roadmap
-- [ ] Phase 1: Foundation (Hilt, Room, Navigation Setup)
-- [ ] Phase 2: User Profile & Local Identity
-- [ ] Phase 3: P2P Discovery & Mesh Networking logic
-- [ ] Phase 4: Chat UI & Media Handling
-- [ ] Phase 5: Firebase Integration & Hybrid Mode
-- [ ] Phase 6: Status, Groups & NFC
+Open the project in Android Studio, or:
+
+```bash
+./gradlew :app:assembleDebug
+```
+
+```bash
+./gradlew :app:testDebugUnitTest
+```
+
+`TwoPhonesTest` runs two complete copies of the messaging code against each other over a simulated radio. Discovery and transfer speed can only be checked on two real phones.
+
+To save a picture of every screen while testing, set `SHOTS` to a folder:
+
+```bash
+SHOTS=/tmp/bitchat-shots ./gradlew :app:testDebugUnitTest --tests '*ScreensTest'
+```
+
+## Credits
+
+Set in [Anek Latin](https://github.com/EkType/Anek) by Ek Type, under the SIL Open Font License (`licenses/AnekLatin-OFL.txt`).

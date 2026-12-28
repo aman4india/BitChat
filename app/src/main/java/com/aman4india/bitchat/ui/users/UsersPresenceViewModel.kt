@@ -3,63 +3,33 @@ package com.aman4india.bitchat.ui.users
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aman4india.bitchat.domain.repository.P2pConnectionManager
-import com.aman4india.bitchat.domain.repository.P2pConnectionState
 import com.aman4india.bitchat.domain.repository.UserRepository
+import com.aman4india.bitchat.ui.conversation.LinkState
+import com.aman4india.bitchat.ui.conversation.linkTo
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
 
 @HiltViewModel
 class UsersPresenceViewModel @Inject constructor(
-    private val userRepository: UserRepository,
-    private val p2pConnectionManager: P2pConnectionManager
+    userRepository: UserRepository,
+    p2pConnectionManager: P2pConnectionManager
 ) : ViewModel() {
 
-    private val _state = MutableStateFlow(UsersPresenceState())
-    val state: StateFlow<UsersPresenceState> = _state.asStateFlow()
-
-    init {
-        observeUsers()
-    }
-
-    private fun observeUsers() {
-        viewModelScope.launch {
-            combine(userRepository.getPeers(), p2pConnectionManager.connectionState) { peers, connectionState ->
-                val onlineIds = when (connectionState) {
-                    is P2pConnectionState.Active -> connectionState.connectedPeerIds
-                    else -> emptySet()
-                }
-
-                peers
-                    .filter { peer -> peer.id.isNotBlank() }
-                    .distinctBy { peer -> peer.id }
-                    .map { peer ->
-                        UserPresenceItem(
-                            id = peer.id,
-                            name = peer.name,
-                            about = peer.about,
-                            isOnline = (peer.endpointId != null && peer.endpointId in onlineIds) || peer.id in onlineIds
-                        )
-                    }
-            }.collect { users ->
-                _state.update {
-                    it.copy(
-                        onlineUsers = users
-                            .filter { user -> user.isOnline }
-                            .sortedBy { user -> user.name.lowercase() },
-                        offlineUsers = users
-                            .filterNot { user -> user.isOnline }
-                            .sortedBy { user -> user.name.lowercase() },
-                        isLoading = false
-                    )
-                }
-            }
-        }
-    }
+    val state: StateFlow<UsersPresenceState> =
+        combine(userRepository.getPeers(), p2pConnectionManager.connectionState) { peers, connection ->
+            val (inRange, outOfRange) = peers
+                .map { UserPresenceItem(it.id, it.name, it.about, connection.linkTo(it), it.lastSeen) }
+                .partition { it.link != LinkState.OUT_OF_RANGE }
+            UsersPresenceState(
+                inRange = inRange.sortedWith(
+                    compareByDescending<UserPresenceItem> { it.link == LinkState.CONNECTED }.thenBy { it.name.lowercase() }
+                ),
+                outOfRange = outOfRange.sortedByDescending { it.lastSeen },
+                isLoading = false
+            )
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UsersPresenceState())
 }
-

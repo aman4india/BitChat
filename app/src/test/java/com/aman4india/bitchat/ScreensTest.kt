@@ -1,0 +1,290 @@
+package com.aman4india.bitchat
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.aman4india.bitchat.domain.model.DeliveryStatus
+import com.aman4india.bitchat.domain.model.MessageType
+import com.aman4india.bitchat.domain.model.Status
+import com.aman4india.bitchat.ui.chatlist.ChatListContent
+import com.aman4india.bitchat.ui.chatlist.ChatListState
+import com.aman4india.bitchat.ui.chatlist.ConversationItem
+import com.aman4india.bitchat.ui.chatlist.PersonItem
+import com.aman4india.bitchat.ui.conversation.ConversationActions
+import com.aman4india.bitchat.ui.conversation.ConversationScreen
+import com.aman4india.bitchat.ui.conversation.ConversationState
+import com.aman4india.bitchat.ui.conversation.LinkState
+import com.aman4india.bitchat.ui.conversation.MessageItem
+import com.aman4india.bitchat.ui.profile.ProfileActions
+import com.aman4india.bitchat.ui.profile.ProfileContent
+import com.aman4india.bitchat.ui.profile.ProfileState
+import com.aman4india.bitchat.ui.status.StatusContent
+import com.aman4india.bitchat.ui.status.StatusState
+import com.aman4india.bitchat.ui.status.StatusThread
+import com.aman4india.bitchat.ui.theme.BitChatTheme
+import com.aman4india.bitchat.ui.users.UserPresenceItem
+import com.aman4india.bitchat.ui.users.UsersPresenceContent
+import com.aman4india.bitchat.ui.users.UsersPresenceState
+import kotlinx.coroutines.flow.emptyFlow
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/** Drives each screen with sample data. Set SHOTS to a folder to also save what they look like. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w400dp-h860dp-xhdpi")
+class ScreensTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val now = System.currentTimeMillis()
+
+    private fun show(dark: Boolean = false, content: @Composable () -> Unit) {
+        // Scanning never settles, so step the clock by hand.
+        compose.mainClock.autoAdvance = false
+        compose.setContent { BitChatTheme(darkTheme = dark, content = content) }
+        settle()
+    }
+
+    private fun settle(ms: Long = 1_600) = compose.mainClock.advanceTimeBy(ms)
+
+    private fun shot(name: String) {
+        val folder = System.getenv("SHOTS") ?: return
+        // captureToImage() waits for a frame, which never comes while the clock is stopped.
+        val view = (compose.onRoot().fetchSemanticsNode().root as ViewRootForTest).view
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bitmap))
+        File(folder).mkdirs()
+        File(folder, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private val people = listOf(
+        PersonItem("p1", "Priya Sharma", "At the cafe till 6", isInRange = true, isConnected = true),
+        PersonItem("p2", "Ravi Kumar", "Trekking this weekend", isInRange = true, isConnected = false),
+        PersonItem("p3", "Meera Iyer", "", isInRange = true, isConnected = false),
+        PersonItem("p4", "Kabir Singh", "Busy", isInRange = false, isConnected = false)
+    )
+    private val home = ChatListState(
+        people = people,
+        conversations = listOf(
+            ConversationItem("p1", "Priya Sharma", false, "Saved you a seat by the window", now - 60_000, 2, true, true),
+            ConversationItem("g1", "Weekend trek", true, "Ravi: I'll bring the stove", now - 900_000),
+            ConversationItem("p2", "Ravi Kumar", false, "See you at the gate", now - 4_000_000, 0, true, false, DeliveryStatus.READ),
+            ConversationItem("p3", "Meera Iyer", false, "In range", isInRange = true),
+            ConversationItem("p4", "Kabir Singh", false, "Photo", now - 90_000_000, sentStatus = DeliveryStatus.FAILED)
+        ),
+        yourName = "Aman Singh",
+        isScanning = true,
+        isLoading = false
+    )
+
+    @Test
+    fun `home shows who is around and opens chats`() {
+        var opened = ""
+        show { ChatListContent(home, onOpenPeerChat = { opened = it }) }
+        compose.onNodeWithText("3 people in range, 1 connected").assertIsDisplayed()
+        shot("home")
+        compose.onNodeWithContentDescription("Meera Iyer, in range").performClick()
+        assertEquals("p3", opened)
+        compose.onNodeWithText("Priya Sharma").performClick()
+        assertEquals("p1", opened)
+    }
+
+    @Test
+    fun `home in dark theme`() {
+        show(dark = true) { ChatListContent(home) }
+        shot("home-dark")
+    }
+
+    @Test
+    fun `selected chats are deleted only after confirming`() {
+        var deleted = emptyList<String>()
+        show { ChatListContent(home, onDelete = { items -> deleted = items.map { it.id } }) }
+        compose.onNodeWithText("Weekend trek").performTouchInput { longClick() }
+        settle()
+        compose.onNodeWithText("1 selected").assertIsDisplayed()
+        shot("home-selection")
+        compose.onNodeWithContentDescription("Delete selected chats").performClick()
+        settle()
+        assertEquals(emptyList<String>(), deleted)
+        compose.onNodeWithText("Delete").performClick()
+        settle()
+        assertEquals(listOf("g1"), deleted)
+    }
+
+    @Test
+    fun `search narrows the list`() {
+        show { ChatListContent(home) }
+        compose.onNodeWithContentDescription("Search chats").performClick()
+        settle()
+        compose.onNodeWithContentDescription("Search chats").performTextInput("stove")
+        settle()
+        compose.onNodeWithText("Weekend trek").assertIsDisplayed()
+        compose.onNodeWithText("Priya Sharma").assertDoesNotExist()
+        shot("home-search")
+    }
+
+    @Test
+    fun `home explains missing permissions`() {
+        var asked = false
+        show {
+            ChatListContent(
+                ChatListState(yourName = "Aman", isLoading = false, permissionsGranted = false),
+                onRequestPermissions = { asked = true }
+            )
+        }
+        shot("home-permissions")
+        compose.onNodeWithText("Allow access").performClick()
+        assertEquals(true, asked)
+    }
+
+    private fun message(id: String, text: String, minutesAgo: Long, mine: Boolean, status: DeliveryStatus = DeliveryStatus.READ) =
+        MessageItem(id, if (mine) "me" else "p1", null, text, MessageType.TEXT, status, now - minutesAgo * 60_000, mine)
+
+    private val chat = ConversationState(
+        id = "p1",
+        title = "Priya Sharma",
+        subtitle = "Connected",
+        link = LinkState.CONNECTED,
+        isReady = true,
+        messages = listOf(
+            message("1", "Is the wifi down for you too?", 24, false),
+            message("2", "Whole building", 23, true),
+            message("3", "Good thing this doesn't need it", 23, true),
+            message("4", "Saved you a seat by the window. Come up when you're done, they close the kitchen at six.", 5, false),
+            message("5", "On my way", 2, true, DeliveryStatus.DELIVERED),
+            message("6", "Want anything from downstairs?", 1, true, DeliveryStatus.FAILED)
+        )
+    )
+
+    @Test
+    fun `chat sends, retries and animates new messages in`() {
+        var state by mutableStateOf(chat)
+        var retried = ""
+        var sent = 0
+        show {
+            ConversationScreen(
+                state,
+                emptyFlow(),
+                ConversationActions(
+                    onInputChange = { state = state.copy(input = it) },
+                    onSend = { sent++ },
+                    onRetry = { retried = it }
+                )
+            )
+        }
+        shot("chat")
+        compose.onNodeWithContentDescription("Send").assertIsNotEnabled()
+        compose.onNodeWithText("Not sent. Tap to try again.").performClick()
+        assertEquals("6", retried)
+        compose.onNodeWithContentDescription("Message").performTextInput("Two chai please")
+        settle()
+        compose.onNodeWithContentDescription("Send").performClick()
+        assertEquals(1, sent)
+        compose.onNodeWithContentDescription("Attach").performClick()
+        settle()
+        shot("chat-attach")
+        state = state.copy(messages = chat.messages!! + message("7", "Two chai please", 0, true, DeliveryStatus.PENDING))
+        settle(90)
+        shot("chat-arriving")
+        settle()
+        compose.onNodeWithContentDescription("Sending").assertIsDisplayed()
+    }
+
+    @Test
+    fun `group chat in dark theme names senders`() {
+        show(dark = true) {
+            ConversationScreen(
+                chat.copy(
+                    id = "g1",
+                    title = "Weekend trek",
+                    subtitle = "4 members, connecting",
+                    link = LinkState.CONNECTING,
+                    isGroup = true,
+                    messages = chat.messages!!.map { it.copy(senderName = if (it.isMine) null else "Ravi Kumar") }
+                ),
+                emptyFlow(),
+                ConversationActions()
+            )
+        }
+        shot("group-dark")
+    }
+
+    @Test
+    fun `onboarding needs a name`() {
+        show { ProfileContent(ProfileState(), ProfileActions()) }
+        compose.onNodeWithText("Create profile").assertIsNotEnabled()
+    }
+
+    @Test
+    fun `onboarding with a name`() {
+        show { ProfileContent(ProfileState(name = "Aman Singh"), ProfileActions()) }
+        shot("onboarding")
+    }
+
+    @Test
+    fun `people are grouped by range`() {
+        show {
+            UsersPresenceContent(
+                UsersPresenceState(
+                    inRange = listOf(
+                        UserPresenceItem("p1", "Priya Sharma", "At the cafe till 6", LinkState.CONNECTED, now),
+                        UserPresenceItem("p2", "Ravi Kumar", "Trekking this weekend", LinkState.IN_RANGE, now)
+                    ),
+                    outOfRange = listOf(UserPresenceItem("p4", "Kabir Singh", "Busy", LinkState.OUT_OF_RANGE, now - 7_200_000)),
+                    isLoading = false
+                ),
+                {}, {}
+            )
+        }
+        shot("people")
+    }
+
+    @Test
+    fun `statuses open and advance`() {
+        fun status(id: String, user: String, text: String, minutesAgo: Long) = Status(id, user, text, now - minutesAgo * 60_000)
+        show {
+            StatusContent(
+                StatusState(
+                    mine = StatusThread("me", "Aman Singh", null, true, emptyList()),
+                    others = listOf(
+                        StatusThread("p1", "Priya Sharma", null, false, listOf(
+                            status("s1", "p1", "Platform 4 has the shortest queue", 40),
+                            status("s2", "p1", "Train's here", 12)
+                        ))
+                    ),
+                    isLoading = false
+                ),
+                {}
+            )
+        }
+        shot("status")
+        compose.onNodeWithText("Priya Sharma").performClick()
+        settle(900)
+        compose.onNodeWithText("Platform 4 has the shortest queue").assertIsDisplayed()
+        shot("status-viewer")
+        settle(5_000)
+        compose.onNodeWithText("Train's here").assertIsDisplayed()
+    }
+}

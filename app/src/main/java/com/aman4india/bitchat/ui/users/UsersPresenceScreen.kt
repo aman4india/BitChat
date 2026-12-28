@@ -1,81 +1,119 @@
+@file:OptIn(ExperimentalFoundationApi::class)
+
 package com.aman4india.bitchat.ui.users
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import android.text.format.DateUtils
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aman4india.bitchat.ui.components.FieldTopBar
+import com.aman4india.bitchat.ui.components.PersonRow
+import com.aman4india.bitchat.ui.conversation.LinkState
 
 @Composable
 fun UsersPresenceScreen(
     onBack: () -> Unit,
+    onOpenChat: (String) -> Unit,
     viewModel: UsersPresenceViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-        }
-        Text(text = "Users", style = MaterialTheme.typography.headlineSmall)
-
-        if (state.isLoading) {
-            CircularProgressIndicator()
-            return@Column
-        }
-
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item {
-                Text(text = "Online (${state.onlineUsers.size})", style = MaterialTheme.typography.titleMedium)
-            }
-            items(state.onlineUsers, key = { it.id }) { user ->
-                UserCard(user = user)
-            }
-
-            item {
-                Text(text = "Offline (${state.offlineUsers.size})", style = MaterialTheme.typography.titleMedium)
-            }
-            items(state.offlineUsers, key = { it.id }) { user ->
-                UserCard(user = user)
-            }
-        }
-    }
+    UsersPresenceContent(state, onBack, onOpenChat)
 }
 
 @Composable
-private fun UserCard(user: UserPresenceItem) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(text = user.name, style = MaterialTheme.typography.titleMedium)
-            Text(text = user.about, style = MaterialTheme.typography.bodySmall)
-            Text(
-                text = if (user.isOnline) "Online" else "Offline",
-                style = MaterialTheme.typography.labelSmall,
-                color = if (user.isOnline) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-            )
+fun UsersPresenceContent(state: UsersPresenceState, onBack: () -> Unit, onOpenChat: (String) -> Unit) {
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = { FieldTopBar("People", onBack) }
+    ) { padding ->
+        if (!state.isLoading && state.inRange.isEmpty() && state.outOfRange.isEmpty()) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    "You haven't met anyone yet. People show up here once their phone comes into range.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 40.dp)
+                )
+            }
+        }
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = padding.calculateTopPadding()),
+            contentPadding = PaddingValues(bottom = padding.calculateBottomPadding() + 16.dp)
+        ) {
+            section("In range", state.inRange, onOpenChat)
+            section("Met before", state.outOfRange, onOpenChat)
         }
     }
 }
 
+private fun LazyListScope.section(title: String, people: List<UserPresenceItem>, onOpenChat: (String) -> Unit) {
+    if (people.isEmpty()) return
+    item(key = title) {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier
+                .animateItem()
+                .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 6.dp)
+        )
+    }
+    // Keys are shared between sections, so someone coming into range glides up to their new place.
+    items(people, key = { it.id }) { person ->
+        PersonRow(
+            id = person.id,
+            name = person.name,
+            detail = person.about,
+            isLive = person.link == LinkState.CONNECTED,
+            modifier = Modifier
+                .animateItem()
+                .clickable(onClickLabel = "Open chat") { onOpenChat(person.id) },
+            trailing = {
+                AnimatedContent(person.presence(), label = "presence") {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        )
+    }
+}
+
+private fun UserPresenceItem.presence(): String = when (link) {
+    LinkState.CONNECTED -> "Connected"
+    LinkState.CONNECTING -> "Connecting"
+    LinkState.IN_RANGE -> "In range"
+    LinkState.OUT_OF_RANGE -> DateUtils.getRelativeTimeSpanString(
+        lastSeen,
+        System.currentTimeMillis(),
+        DateUtils.MINUTE_IN_MILLIS,
+        DateUtils.FORMAT_ABBREV_RELATIVE
+    ).toString()
+}

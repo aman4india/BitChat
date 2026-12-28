@@ -1,265 +1,133 @@
 package com.aman4india.bitchat.ui.chat
 
-import android.content.Context
 import android.net.Uri
-import android.util.Base64
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.aman4india.bitchat.domain.model.ChatMessage
-import com.aman4india.bitchat.domain.model.DeliveryStatus
+import com.aman4india.bitchat.data.media.MediaStorage
 import com.aman4india.bitchat.domain.model.MessageType
-import com.aman4india.bitchat.domain.model.P2pPayloadCodec
-import com.aman4india.bitchat.domain.model.P2pPayloadEnvelope
-import com.aman4india.bitchat.domain.model.P2pPayloadKind
-import com.aman4india.bitchat.domain.model.TransportType
 import com.aman4india.bitchat.domain.repository.MessageRepository
 import com.aman4india.bitchat.domain.repository.P2pConnectionManager
 import com.aman4india.bitchat.domain.repository.UserRepository
+import com.aman4india.bitchat.notifications.BitChatNotificationManager
+import com.aman4india.bitchat.ui.conversation.ConversationState
+import com.aman4india.bitchat.ui.conversation.LinkState
+import com.aman4india.bitchat.ui.conversation.MAX_MESSAGE_LENGTH
+import com.aman4india.bitchat.ui.conversation.linkTo
+import com.aman4india.bitchat.ui.conversation.toItem
 import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.io.ByteArrayOutputStream
-import java.util.UUID
 import javax.inject.Inject
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class ChatViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val userRepository: UserRepository,
     private val messageRepository: MessageRepository,
     private val p2pConnectionManager: P2pConnectionManager,
-    @ApplicationContext private val context: Context
+    private val mediaStorage: MediaStorage,
+    private val notificationManager: BitChatNotificationManager
 ) : ViewModel() {
-
-    private val _state = MutableStateFlow(ChatState())
-    val state: StateFlow<ChatState> = _state.asStateFlow()
-
-    private var localUserId: String = ""
-    private var peerEndpointId: String = ""
-    private var localDisplayName: String = "BitChat User"
-    private var localAbout: String = ""
-    private var localProfilePictureUri: String? = null
 
     private val peerId: String = savedStateHandle.get<String>("peerId").orEmpty()
 
+    private val _state = MutableStateFlow(ConversationState(id = peerId))
+    val state: StateFlow<ConversationState> = _state.asStateFlow()
+
+    private val _notices = Channel<String>(Channel.BUFFERED)
+    val notices: Flow<String> = _notices.receiveAsFlow()
+
+    // The peer's id changes from an endpoint id to a permanent one the first time they connect.
+    private val currentPeerId = MutableStateFlow(peerId)
+
     init {
-        initializeChat()
-    }
-
-    fun onInputChange(newValue: String) {
-        _state.update { it.copy(currentInput = newValue) }
-    }
-
-    fun sendTextMessage() {
-        val text = state.value.currentInput.trim()
-        if (text.isEmpty()) return
-        sendMessage(content = text, messageType = MessageType.TEXT)
-        _state.update { it.copy(currentInput = "") }
-    }
-
-    fun sendMediaMessage(uriString: String, messageType: MessageType) {
-        if (uriString.isBlank()) return
         viewModelScope.launch {
-            val encoded = encodeMediaAsDataUri(uriString, messageType)
-            if (encoded == null) return@launch
-            if (encoded.inlineContent != null) {
-                sendMessage(content = encoded.inlineContent, messageType = messageType)
-            } else {
-                sendLargeMediaMessage(uriString, messageType, encoded)
+            val localUserId = userRepository.getLocalUser()?.id
+            if (localUserId == null) {
+                _state.update { it.copy(blockedReason = "Create your profile before chatting.") }
+                return@launch
             }
+            _state.update { it.copy(isReady = true) }
+            launch { followPeer() }
+            launch { followMessages(localUserId) }
+            messageRepository.connect(peerId)
         }
     }
 
-    private fun initializeChat() {
-        viewModelScope.launch {
-            if (peerId.isBlank()) {
-                _state.update { it.copy(error = "Missing peer id") }
-                return@launch
-            }
-
-            val localUser = userRepository.getLocalUser()
-            val peer = userRepository.getUserById(peerId)
-
-            localUserId = localUser?.id.orEmpty()
-            localDisplayName = localUser?.name ?: "BitChat User"
-            localAbout = localUser?.about.orEmpty()
-            localProfilePictureUri = localUser?.profilePictureUri
-            if (localUserId.isBlank()) {
-                _state.update { it.copy(error = "Create your profile before chatting") }
-                return@launch
-            }
-
+    private suspend fun followPeer() {
+        combine(userRepository.observePeer(peerId), p2pConnectionManager.connectionState) { peer, connection ->
+            peer to connection.linkTo(peer)
+        }.collect { (peer, link) ->
+            peer?.let { currentPeerId.value = it.id }
             _state.update {
                 it.copy(
-                    peerId = peerId,
-                    peerDisplayName = peer?.name ?: peerId,
-                    isReady = true,
-                    error = null
+                    title = peer?.name ?: it.title.ifBlank { "Unknown person" },
+                    subtitle = when (link) {
+                        LinkState.CONNECTED -> "Connected"
+                        LinkState.CONNECTING -> "Connecting"
+                        LinkState.IN_RANGE -> "In range"
+                        LinkState.OUT_OF_RANGE -> "Out of range"
+                    },
+                    link = link
                 )
             }
-
-            peerEndpointId = peer?.endpointId ?: peerId
-
-            // Ensure we attempt a Nearby connection to this peer endpoint for direct P2P delivery.
-            p2pConnectionManager.connect(peerEndpointId)
-
-            messageRepository.getDirectMessages(localUserId, peerId).collect { messages ->
-                _state.update { current ->
-                    current.copy(
-                        messages = messages.map { message ->
-                            ChatUiMessage(
-                                id = message.id,
-                                content = message.content,
-                                messageType = message.messageType,
-                                deliveryStatus = message.deliveryStatus,
-                                transportType = message.transportType,
-                                timestamp = message.timestamp,
-                                isMine = message.senderId == localUserId
-                            )
-                        }
-                    )
-                }
-            }
         }
     }
 
-    private fun sendMessage(content: String, messageType: MessageType) {
-        if (localUserId.isBlank() || peerId.isBlank() || peerEndpointId.isBlank()) return
+    private suspend fun followMessages(localUserId: String) {
+        currentPeerId.flatMapLatest { messageRepository.getDirectMessages(localUserId, it) }
+            .map { messages -> messages.map { it.toItem(localUserId) } }
+            .distinctUntilChanged()
+            .collect { messages -> _state.update { it.copy(messages = messages) } }
+    }
 
+    fun onInputChange(value: String) {
+        _state.update { it.copy(input = value.take(MAX_MESSAGE_LENGTH)) }
+    }
+
+    fun sendText() {
+        val text = _state.value.input.trim()
+        if (text.isEmpty() || !_state.value.isReady) return
+        _state.update { it.copy(input = "") }
+        viewModelScope.launch { messageRepository.sendDirect(currentPeerId.value, text, MessageType.TEXT) }
+    }
+
+    fun sendMedia(uri: Uri, type: MessageType) {
         viewModelScope.launch {
-            val pendingMessage = ChatMessage(
-                id = UUID.randomUUID().toString(),
-                senderId = localUserId,
-                receiverId = peerId,
-                content = content,
-                messageType = messageType,
-                deliveryStatus = DeliveryStatus.PENDING,
-                transportType = TransportType.P2P
-            )
-            messageRepository.sendDirectMessage(
-                message = pendingMessage.copy(content = content),
-                peerEndpointId = peerEndpointId
-            )
-        }
-    }
-
-
-    private suspend fun sendLargeMediaMessage(
-        uriString: String,
-        messageType: MessageType,
-        mediaEncoding: MediaEncodingResult
-    ) {
-        if (localUserId.isBlank() || peerId.isBlank() || peerEndpointId.isBlank()) return
-
-        val messageId = UUID.randomUUID().toString()
-        val fileToken = UUID.randomUUID().toString()
-        val localMessage = ChatMessage(
-            id = messageId,
-            senderId = localUserId,
-            receiverId = peerId,
-            content = uriString,
-            messageType = messageType,
-            deliveryStatus = DeliveryStatus.PENDING,
-            transportType = TransportType.P2P
-        )
-        messageRepository.insertMessage(localMessage)
-
-        val metadata = P2pPayloadEnvelope(
-            kind = P2pPayloadKind.DIRECT_MEDIA_FILE_META,
-            messageId = messageId,
-            senderId = localUserId,
-            receiverId = peerId,
-            displayName = localDisplayName,
-            about = localAbout,
-            profilePictureUri = localProfilePictureUri,
-            fileToken = fileToken,
-            fileName = mediaEncoding.fileName,
-            mimeType = mediaEncoding.mimeType,
-            messageType = messageType
-        )
-        val metadataResult = p2pConnectionManager.sendMessage(peerEndpointId, P2pPayloadCodec.encode(metadata))
-        if (metadataResult.isFailure) {
-            messageRepository.updateDeliveryStatus(messageId, DeliveryStatus.FAILED)
-            return
-        }
-
-        val fileResult = p2pConnectionManager.sendFile(peerEndpointId, uriString, fileToken)
-        if (fileResult.isSuccess) {
-            messageRepository.updateDeliveryStatus(messageId, DeliveryStatus.SENT)
-        } else {
-            messageRepository.updateDeliveryStatus(messageId, DeliveryStatus.FAILED)
-        }
-    }
-
-    private fun encodeMediaAsDataUri(uriString: String, messageType: MessageType): MediaEncodingResult? {
-        if (uriString.startsWith("data:")) return MediaEncodingResult(inlineContent = uriString, fileName = null, mimeType = null)
-        val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return null
-        val mime = context.contentResolver.getType(uri) ?: defaultMimeType(messageType)
-        val fileName = uri.lastPathSegment
-
-        val size = runCatching {
-            context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
-        }.getOrNull() ?: -1L
-
-        if (size > MAX_INLINE_MEDIA_BYTES) {
-            return MediaEncodingResult(
-                inlineContent = null,
-                fileName = fileName,
-                mimeType = mime
-            )
-        }
-
-        val bytes = runCatching {
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                val output = ByteArrayOutputStream()
-                val buffer = ByteArray(8 * 1024)
-                var total = 0
-                while (true) {
-                    val read = input.read(buffer)
-                    if (read <= 0) break
-                    total += read
-                    if (total > MAX_INLINE_MEDIA_BYTES) {
-                        return MediaEncodingResult(
-                            inlineContent = null,
-                            fileName = fileName,
-                            mimeType = mime
-                        )
-                    }
-                    output.write(buffer, 0, read)
-                }
-                output.toByteArray()
+            val stored = mediaStorage.import(uri)
+            if (stored == null) {
+                _notices.send("Couldn't open that file. Try picking it again.")
+            } else {
+                messageRepository.sendDirect(currentPeerId.value, stored.toString(), type)
             }
-        }.getOrNull() ?: return null
-
-        val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
-        return MediaEncodingResult(
-            inlineContent = "data:$mime;base64,$encoded",
-            fileName = fileName,
-            mimeType = mime
-        )
+        }
     }
 
-    private fun defaultMimeType(messageType: MessageType): String = when (messageType) {
-        MessageType.IMAGE -> "image/*"
-        MessageType.VIDEO -> "video/*"
-        MessageType.AUDIO -> "audio/*"
-        MessageType.FILE -> "application/octet-stream"
-        MessageType.TEXT -> "text/plain"
+    fun retry(messageId: String) {
+        viewModelScope.launch { messageRepository.retry(messageId) }
     }
 
-    private companion object {
-        const val MAX_INLINE_MEDIA_BYTES = 4 * 1024 * 1024
+    fun reconnect() {
+        viewModelScope.launch { messageRepository.connect(currentPeerId.value) }
     }
 
-    private data class MediaEncodingResult(
-        val inlineContent: String?,
-        val fileName: String?,
-        val mimeType: String?
-    )
+    fun onVisible() {
+        notificationManager.onConversationOpened(currentPeerId.value)
+        viewModelScope.launch { messageRepository.markDirectRead(currentPeerId.value) }
+    }
+
+    fun onHidden() = notificationManager.onConversationClosed(currentPeerId.value)
 }
-

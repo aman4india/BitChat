@@ -5,6 +5,7 @@ import androidx.room.Room
 import com.aman4india.bitchat.data.local.BitChatDatabase
 import com.aman4india.bitchat.data.local.GroupDao
 import com.aman4india.bitchat.data.local.MessageDao
+import com.aman4india.bitchat.data.local.StatusDao
 import com.aman4india.bitchat.data.local.UserDao
 import dagger.Module
 import dagger.Provides
@@ -24,7 +25,10 @@ object DatabaseModule {
             context,
             BitChatDatabase::class.java,
             "bitchat.db"
-        ).fallbackToDestructiveMigration().build()
+        )
+            .addMigrations(BitChatDatabase.MIGRATION_4_5)
+            .fallbackToDestructiveMigrationFrom(1, 2, 3)
+            .build()
     }
 
     @Provides
@@ -35,4 +39,7 @@ object DatabaseModule {
 
     @Provides
     fun provideGroupDao(db: BitChatDatabase): GroupDao = db.groupDao
+
+    @Provides
+    fun provideStatusDao(db: BitChatDatabase): StatusDao = db.statusDao
 }

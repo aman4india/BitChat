@@ -1,15 +1,17 @@
 package com.aman4india.bitchat.ui.users
 
+import com.aman4india.bitchat.ui.conversation.LinkState
+
 data class UserPresenceItem(
     val id: String,
     val name: String,
     val about: String,
-    val isOnline: Boolean
+    val link: LinkState,
+    val lastSeen: Long
 )
 
 data class UsersPresenceState(
-    val onlineUsers: List<UserPresenceItem> = emptyList(),
-    val offlineUsers: List<UserPresenceItem> = emptyList(),
+    val inRange: List<UserPresenceItem> = emptyList(),
+    val outOfRange: List<UserPresenceItem> = emptyList(),
     val isLoading: Boolean = true
 )
-

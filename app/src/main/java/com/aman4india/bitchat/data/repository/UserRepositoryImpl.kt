@@ -1,15 +1,29 @@
 package com.aman4india.bitchat.data.repository
 
 import com.aman4india.bitchat.data.local.UserDao
+import com.aman4india.bitchat.domain.model.DEFAULT_DISPLAY_NAME
 import com.aman4india.bitchat.domain.model.User
 import com.aman4india.bitchat.domain.repository.UserRepository
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 
 class UserRepositoryImpl @Inject constructor(
     private val userDao: UserDao
 ) : UserRepository {
+    // Discovery, profile shares and incoming messages all update the same rows.
+    private val identityMutex = Mutex()
+
     override fun getPeers(): Flow<List<User>> = userDao.getPeers()
+
+    override fun observeLocalUser(): Flow<User?> = userDao.observeLocalUser()
+
+    override fun observePeer(peerId: String): Flow<User?> = userDao.getPeers()
+        .map { peers -> peers.find { it.id == peerId } ?: peers.find { it.endpointId == peerId } }
+        .distinctUntilChanged()
 
     override suspend fun getLocalUser(): User? = userDao.getLocalUser()
 
@@ -17,61 +31,66 @@ class UserRepositoryImpl @Inject constructor(
         userDao.upsertUser(user.copy(isLocalUser = true, endpointId = null))
     }
 
-    override suspend fun getUserById(userId: String): User? = userDao.getUserById(userId)
-
-    override suspend fun upsertPeer(user: User) {
-        userDao.upsertUser(user.copy(isLocalUser = false))
-    }
+    override suspend fun findPeer(idOrEndpointId: String): User? =
+        userDao.getUserById(idOrEndpointId)?.takeIf { !it.isLocalUser }
+            ?: userDao.getUserByEndpointId(idOrEndpointId)
 
     override suspend fun reconcilePeerIdentity(
         endpointId: String,
         stableId: String?,
         name: String,
         age: Int,
-        about: String,
-        profilePictureUri: String?
-    ): User {
-        val normalizedStableId = stableId?.takeIf { it.isNotBlank() }
-        val existingEndpointUser = userDao.getUserByEndpointId(endpointId)
-        val targetId = normalizedStableId ?: existingEndpointUser?.id ?: endpointId
-        val existingById = userDao.getUserById(targetId)
+        about: String
+    ): User? = identityMutex.withLock {
+        val byEndpoint = userDao.getUserByEndpointId(endpointId)
+        val targetId = stableId?.takeIf { it.isNotBlank() } ?: byEndpoint?.id ?: endpointId
+        val existing = userDao.getUserById(targetId) ?: byEndpoint
+        if (existing?.isLocalUser == true) return null
 
-        val merged = (existingById ?: existingEndpointUser)?.copy(
+        val now = System.currentTimeMillis()
+        val merged = existing?.copy(
             id = targetId,
             endpointId = endpointId,
-            name = if (name.isBlank()) (existingById ?: existingEndpointUser)?.name.orEmpty() else name,
-            age = if (age == 0) (existingById ?: existingEndpointUser)?.age ?: 0 else age,
-            about = if (about.isBlank()) (existingById ?: existingEndpointUser)?.about.orEmpty() else about,
-            profilePictureUri = profilePictureUri ?: (existingById ?: existingEndpointUser)?.profilePictureUri,
-            isLocalUser = false,
-            shareProfileDuringDiscovery = false,
-            lastSeen = System.currentTimeMillis()
+            name = name.ifBlank { existing.name },
+            age = if (age == 0) existing.age else age,
+            about = about.ifBlank { existing.about },
+            lastSeen = now
         ) ?: User(
             id = targetId,
             endpointId = endpointId,
-            name = if (name.isBlank()) "BitChat User" else name,
+            name = name.ifBlank { DEFAULT_DISPLAY_NAME },
             age = age,
             about = about,
-            profilePictureUri = profilePictureUri,
+            profilePictureUri = null,
             shareProfileDuringDiscovery = false,
-            isLocalUser = false
+            lastSeen = now
         )
 
-        userDao.upsertUser(merged)
-        if (existingEndpointUser != null && existingEndpointUser.id != merged.id) {
-            userDao.deleteUserById(existingEndpointUser.id)
+        when {
+            byEndpoint == null || byEndpoint.id == merged.id -> userDao.upsertUser(merged)
+            byEndpoint.id == endpointId -> userDao.replacePeer(oldId = byEndpoint.id, user = merged)
+            else -> {
+                // The endpoint now belongs to a different known person.
+                userDao.clearEndpoint(endpointId, byEndpoint.lastSeen)
+                userDao.upsertUser(merged)
+            }
         }
-        return merged
+        merged
     }
 
-    override suspend fun handlePeerDisconnected(endpointId: String) {
+    override suspend fun handlePeerOutOfRange(endpointId: String) = identityMutex.withLock {
         if (endpointId.isBlank()) return
-        // Keep durable/stable peers, but clear stale endpoint and remove transient endpoint-only rows.
-        userDao.clearEndpointForStablePeer(endpointId)
-        userDao.deleteTransientPeerByEndpointId(endpointId)
+        // Someone who never identified themselves cannot be reached again under this endpoint id.
+        userDao.deleteTransientPeer(endpointId)
+        userDao.clearEndpoint(endpointId, System.currentTimeMillis())
+    }
+
+    override suspend fun forgetAllEndpoints() = identityMutex.withLock {
+        userDao.deleteAllTransientPeers()
+        userDao.clearAllEndpoints()
     }
 
     override suspend fun deletePeer(userId: String) {
-        userDao.deleteUserById(userId)
+        userDao.deletePeerById(userId)
     }
 }

@@ -1,5 +1,6 @@
 package com.aman4india.bitchat.di
 
+import com.aman4india.bitchat.data.repository.StatusRepositoryImpl
 import com.aman4india.bitchat.data.repository.UserRepositoryImpl
 import com.aman4india.bitchat.data.repository.NearbyP2pConnectionManager
 import com.aman4india.bitchat.data.repository.MessageRepositoryImpl
@@ -7,6 +8,7 @@ import com.aman4india.bitchat.data.repository.GroupRepositoryImpl
 import com.aman4india.bitchat.domain.repository.GroupRepository
 import com.aman4india.bitchat.domain.repository.MessageRepository
 import com.aman4india.bitchat.domain.repository.P2pConnectionManager
+import com.aman4india.bitchat.domain.repository.StatusRepository
 import com.aman4india.bitchat.domain.repository.UserRepository
 import dagger.Binds
 import dagger.Module
@@ -41,4 +43,10 @@ abstract class RepositoryModule {
     abstract fun bindGroupRepository(
         groupRepositoryImpl: GroupRepositoryImpl
     ): GroupRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindStatusRepository(
+        statusRepositoryImpl: StatusRepositoryImpl
+    ): StatusRepository
 }

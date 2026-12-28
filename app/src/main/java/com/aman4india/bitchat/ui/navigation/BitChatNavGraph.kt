@@ -1,96 +1,107 @@
+@file:OptIn(ExperimentalSharedTransitionApi::class)
+
 package com.aman4india.bitchat.ui.navigation
 
+import androidx.compose.animation.AnimatedContentScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import com.aman4india.bitchat.ui.chat.ChatScreen
 import com.aman4india.bitchat.ui.chatlist.ChatListScreen
+import com.aman4india.bitchat.ui.components.LocalScreenTransitionScope
+import com.aman4india.bitchat.ui.components.LocalSharedTransitionScope
 import com.aman4india.bitchat.ui.groupchat.GroupChatScreen
 import com.aman4india.bitchat.ui.profile.ProfileScreen
 import com.aman4india.bitchat.ui.settings.SettingsScreen
 import com.aman4india.bitchat.ui.status.StatusScreen
 import com.aman4india.bitchat.ui.users.UsersPresenceScreen
 
+private const val SCREEN_MS = 340
+
 @Composable
 fun BitChatNavGraph(
     navController: NavHostController,
     startDestination: String,
+    modifier: Modifier = Modifier,
     pendingRoute: String? = null,
-    onPendingRouteConsumed: () -> Unit = {},
-    modifier: Modifier = Modifier
+    onPendingRouteConsumed: () -> Unit = {}
 ) {
-    LaunchedEffect(pendingRoute) {
-        if (pendingRoute.isNullOrBlank()) return@LaunchedEffect
-        navController.navigate(pendingRoute) {
+    fun openConversation(route: String) {
+        navController.navigate(route) {
             launchSingleTop = true
             popUpTo(Screen.ChatList.route) { inclusive = false }
         }
-        onPendingRouteConsumed()
+    }
+    val back: () -> Unit = { navController.popBackStack() }
+
+    SharedTransitionLayout(modifier) {
+        CompositionLocalProvider(LocalSharedTransitionScope provides this) {
+            NavHost(
+                navController = navController,
+                startDestination = startDestination,
+                // Going deeper moves in from the right; going back reverses it.
+                enterTransition = { slideInHorizontally(tween(SCREEN_MS, easing = FastOutSlowInEasing)) { it / 4 } + fadeIn(tween(SCREEN_MS)) },
+                exitTransition = { slideOutHorizontally(tween(SCREEN_MS, easing = FastOutSlowInEasing)) { -it / 8 } + fadeOut(tween(SCREEN_MS)) },
+                popEnterTransition = { slideInHorizontally(tween(SCREEN_MS, easing = FastOutSlowInEasing)) { -it / 8 } + fadeIn(tween(SCREEN_MS)) },
+                popExitTransition = { slideOutHorizontally(tween(SCREEN_MS, easing = FastOutSlowInEasing)) { it / 4 } + fadeOut(tween(SCREEN_MS)) }
+            ) {
+                screen(Screen.Profile.route) {
+                    ProfileScreen(
+                        onProfileSaved = {
+                            navController.navigate(Screen.ChatList.route) {
+                                popUpTo(Screen.Profile.route) { inclusive = true }
+                            }
+                        }
+                    )
+                }
+                screen(Screen.ChatList.route) {
+                    ChatListScreen(
+                        onOpenPeerChat = { openConversation(Screen.Chat.createRoute(it)) },
+                        onOpenGroupChat = { openConversation(Screen.GroupChat.createRoute(it)) },
+                        onOpenUsers = { navController.navigate(Screen.UsersPresence.route) { launchSingleTop = true } },
+                        onOpenSettings = { navController.navigate(Screen.Settings.route) { launchSingleTop = true } },
+                        onOpenStatus = { navController.navigate(Screen.Status.route) { launchSingleTop = true } }
+                    )
+                }
+                screen(Screen.Chat.route) { ChatScreen(onBack = back) }
+                screen(Screen.GroupChat.route) { GroupChatScreen(onBack = back) }
+                screen(Screen.Settings.route) { SettingsScreen(onBack = back) }
+                screen(Screen.UsersPresence.route) {
+                    UsersPresenceScreen(
+                        onBack = back,
+                        onOpenChat = { openConversation(Screen.Chat.createRoute(it)) }
+                    )
+                }
+                screen(Screen.Status.route) { StatusScreen(onBack = back) }
+            }
+        }
     }
 
-    NavHost(
-        navController = navController,
-        startDestination = startDestination,
-        modifier = modifier
-    ) {
-        composable(Screen.Profile.route) {
-            ProfileScreen(
-                onProfileSaved = {
-                    navController.navigate(Screen.ChatList.route) {
-                        popUpTo(Screen.Profile.route) { inclusive = true }
-                    }
-                }
-            )
-        }
-        composable(Screen.ChatList.route) {
-            ChatListScreen(
-                onOpenPeerChat = { peerId ->
-                    navController.navigate(Screen.Chat.createRoute(peerId)) {
-                        launchSingleTop = true
-                        popUpTo(Screen.ChatList.route) { inclusive = false }
-                    }
-                },
-                onOpenGroupChat = { groupId ->
-                    navController.navigate(Screen.GroupChat.createRoute(groupId)) {
-                        launchSingleTop = true
-                        popUpTo(Screen.ChatList.route) { inclusive = false }
-                    }
-                },
-                onOpenUsers = {
-                    navController.navigate(Screen.UsersPresence.route)
-                },
-                onOpenSettings = {
-                    navController.navigate(Screen.Settings.route)
-                },
-                onOpenStatus = {
-                    navController.navigate(Screen.Status.route)
-                }
-            )
-        }
-        composable(Screen.Chat.route) { backStackEntry ->
-            val peerId = backStackEntry.arguments?.getString("peerId")
-            if (peerId != null) {
-                ChatScreen(onBack = { navController.popBackStack() })
-            }
-        }
-        composable(Screen.GroupChat.route) { backStackEntry ->
-            val groupId = backStackEntry.arguments?.getString("groupId")
-            if (groupId != null) {
-                GroupChatScreen(onBack = { navController.popBackStack() })
-            }
-        }
-        composable(Screen.Settings.route) {
-            SettingsScreen(onBack = { navController.popBackStack() })
-        }
-        composable(Screen.UsersPresence.route) {
-            UsersPresenceScreen(onBack = { navController.popBackStack() })
-        }
-        composable(Screen.Status.route) {
-            StatusScreen(onBack = { navController.popBackStack() })
-        }
+    // Runs after the NavHost above has set its graph.
+    LaunchedEffect(pendingRoute) {
+        if (pendingRoute.isNullOrBlank()) return@LaunchedEffect
+        openConversation(pendingRoute)
+        onPendingRouteConsumed()
     }
 }
 
+private fun NavGraphBuilder.screen(
+    route: String,
+    content: @Composable AnimatedContentScope.(NavBackStackEntry) -> Unit
+) = composable(route) { entry ->
+    CompositionLocalProvider(LocalScreenTransitionScope provides this) { content(entry) }
+}

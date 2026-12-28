@@ -1,27 +1,31 @@
 package com.aman4india.bitchat.ui.groupchat
 
-import android.content.Context
 import android.net.Uri
-import android.util.Base64
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.aman4india.bitchat.domain.model.ChatMessage
-import com.aman4india.bitchat.domain.model.DeliveryStatus
+import com.aman4india.bitchat.data.media.MediaStorage
 import com.aman4india.bitchat.domain.model.MessageType
-import com.aman4india.bitchat.domain.model.TransportType
 import com.aman4india.bitchat.domain.repository.GroupRepository
 import com.aman4india.bitchat.domain.repository.MessageRepository
+import com.aman4india.bitchat.domain.repository.P2pConnectionManager
 import com.aman4india.bitchat.domain.repository.UserRepository
+import com.aman4india.bitchat.notifications.BitChatNotificationManager
+import com.aman4india.bitchat.ui.conversation.ConversationState
+import com.aman4india.bitchat.ui.conversation.LinkState
+import com.aman4india.bitchat.ui.conversation.MAX_MESSAGE_LENGTH
+import com.aman4india.bitchat.ui.conversation.linkTo
+import com.aman4india.bitchat.ui.conversation.toItem
 import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.io.ByteArrayOutputStream
-import java.util.UUID
 import javax.inject.Inject
 
 @HiltViewModel
@@ -30,170 +34,119 @@ class GroupChatViewModel @Inject constructor(
     private val userRepository: UserRepository,
     private val messageRepository: MessageRepository,
     private val groupRepository: GroupRepository,
-    @ApplicationContext private val context: Context
+    private val p2pConnectionManager: P2pConnectionManager,
+    private val mediaStorage: MediaStorage,
+    private val notificationManager: BitChatNotificationManager
 ) : ViewModel() {
-
-    private val _state = MutableStateFlow(GroupChatState())
-    val state: StateFlow<GroupChatState> = _state.asStateFlow()
-
-    private var localUserId: String = ""
-    private var memberIds: Set<String> = emptySet()
 
     private val groupId: String = savedStateHandle.get<String>("groupId").orEmpty()
 
+    private val _state = MutableStateFlow(ConversationState(id = groupId, isGroup = true))
+    val state: StateFlow<ConversationState> = _state.asStateFlow()
+
+    private val _members = MutableStateFlow<List<GroupMemberItem>>(emptyList())
+    val members: StateFlow<List<GroupMemberItem>> = _members.asStateFlow()
+
+    private val _notices = Channel<String>(Channel.BUFFERED)
+    val notices: Flow<String> = _notices.receiveAsFlow()
+
+    private var memberIds: Set<String> = emptySet()
+
     init {
-        initializeGroupChat()
-    }
-
-    fun onInputChange(newValue: String) {
-        _state.update { it.copy(currentInput = newValue) }
-    }
-
-    fun sendTextMessage() {
-        val text = state.value.currentInput.trim()
-        if (text.isBlank()) return
-        sendMessage(content = text, messageType = MessageType.TEXT)
-        _state.update { it.copy(currentInput = "") }
-    }
-
-    fun sendMediaMessage(uriString: String, messageType: MessageType) {
-        if (uriString.isBlank()) return
         viewModelScope.launch {
-            val encoded = encodeMediaAsDataUri(uriString, messageType) ?: return@launch
-            sendMessage(content = encoded, messageType = messageType)
+            val localUserId = userRepository.getLocalUser()?.id
+            if (localUserId == null) {
+                _state.update { it.copy(blockedReason = "Create your profile before chatting.") }
+                return@launch
+            }
+            launch { followGroup(localUserId) }
+            launch { followMessages(localUserId) }
         }
     }
 
-    fun updateMembers(selectedMemberIds: Set<String>) {
-        if (localUserId.isBlank() || groupId.isBlank()) return
-        viewModelScope.launch {
-            groupRepository.updateGroupMembers(
-                groupId = groupId,
-                ownerUserId = localUserId,
-                memberIds = selectedMemberIds.toList()
-            )
-            memberIds = groupRepository.getGroupMemberIds(groupId).toSet()
-            _state.update { current ->
-                current.copy(
-                    members = current.members.map { member ->
-                        member.copy(selected = member.id in memberIds)
-                    }
+    private suspend fun followGroup(localUserId: String) {
+        combine(
+            groupRepository.observeGroup(groupId),
+            groupRepository.observeGroupMemberIds(groupId),
+            userRepository.getPeers(),
+            p2pConnectionManager.connectionState
+        ) { group, ids, peers, connection ->
+            memberIds = ids.toSet()
+            _members.value = peers.map { GroupMemberItem(it.id, it.name, it.about, it.id in memberIds) }
+
+            val others = peers.filter { it.id in memberIds }
+            val connected = others.count { connection.linkTo(it) == LinkState.CONNECTED }
+            val inRange = others.count { it.endpointId != null }
+            val belongs = group != null && localUserId in memberIds
+            _state.update {
+                it.copy(
+                    title = group?.name ?: it.title.ifBlank { "Group" },
+                    subtitle = when {
+                        connected > 0 -> "${ids.size} members, $connected connected"
+                        inRange > 0 -> "${ids.size} members, $inRange in range"
+                        else -> "${ids.size} members, no one in range"
+                    },
+                    link = when {
+                        connected > 0 -> LinkState.CONNECTED
+                        others.any { peer -> connection.linkTo(peer) == LinkState.CONNECTING } -> LinkState.CONNECTING
+                        inRange > 0 -> LinkState.IN_RANGE
+                        else -> LinkState.OUT_OF_RANGE
+                    },
+                    isReady = belongs,
+                    blockedReason = if (belongs) null else "You're no longer in this group."
                 )
             }
-        }
+        }.collect {}
     }
 
-    private fun initializeGroupChat() {
+    private suspend fun followMessages(localUserId: String) {
+        combine(messageRepository.getGroupMessages(groupId), userRepository.getPeers()) { messages, peers ->
+            val names = peers.associate { it.id to it.name }
+            messages.map { it.toItem(localUserId, senderName = names[it.senderId] ?: "Former member") }
+        }.collect { messages -> _state.update { it.copy(messages = messages) } }
+    }
+
+    fun onInputChange(value: String) {
+        _state.update { it.copy(input = value.take(MAX_MESSAGE_LENGTH)) }
+    }
+
+    fun sendText() {
+        val text = _state.value.input.trim()
+        if (text.isEmpty() || !_state.value.isReady) return
+        _state.update { it.copy(input = "") }
+        viewModelScope.launch { messageRepository.sendToGroup(groupId, text, MessageType.TEXT) }
+    }
+
+    fun sendMedia(uri: Uri, type: MessageType) {
         viewModelScope.launch {
-            if (groupId.isBlank()) {
-                _state.update { it.copy(error = "Missing group id") }
-                return@launch
-            }
-
-            localUserId = userRepository.getLocalUser()?.id.orEmpty()
-            if (localUserId.isBlank()) {
-                _state.update { it.copy(error = "Create your profile before group chat") }
-                return@launch
-            }
-
-            memberIds = groupRepository.getGroupMemberIds(groupId).toSet()
-            _state.update { it.copy(groupId = groupId, isReady = true, error = null) }
-
-            viewModelScope.launch {
-                userRepository.getPeers().collect { peers ->
-                    _state.update { current ->
-                        current.copy(
-                            members = peers.map { peer ->
-                                GroupMemberItem(
-                                    id = peer.id,
-                                    name = peer.name,
-                                    selected = peer.id in memberIds
-                                )
-                            }
-                        )
-                    }
-                }
-            }
-
-            messageRepository.getGroupMessages(groupId).collect { messages ->
-                _state.update { current ->
-                    current.copy(
-                        messages = messages.map { message ->
-                            GroupChatUiMessage(
-                                id = message.id,
-                                senderId = message.senderId,
-                                content = message.content,
-                                messageType = message.messageType,
-                                deliveryStatus = message.deliveryStatus,
-                                transportType = message.transportType,
-                                timestamp = message.timestamp,
-                                isMine = message.senderId == localUserId
-                            )
-                        }
-                    )
-                }
+            val stored = mediaStorage.import(uri)
+            if (stored == null) {
+                _notices.send("Couldn't open that file. Try picking it again.")
+            } else {
+                messageRepository.sendToGroup(groupId, stored.toString(), type)
             }
         }
     }
 
-    private fun sendMessage(content: String, messageType: MessageType) {
-        if (localUserId.isBlank() || groupId.isBlank()) return
-
-        viewModelScope.launch {
-            val pendingMessage = ChatMessage(
-                id = UUID.randomUUID().toString(),
-                senderId = localUserId,
-                receiverId = groupId,
-                content = content,
-                messageType = messageType,
-                deliveryStatus = DeliveryStatus.PENDING,
-                transportType = TransportType.P2P,
-                isGroupMessage = true,
-                groupId = groupId
-            )
-            messageRepository.sendGroupMessage(pendingMessage)
-        }
+    fun retry(messageId: String) {
+        viewModelScope.launch { messageRepository.retry(messageId) }
     }
 
-
-    private fun encodeMediaAsDataUri(uriString: String, messageType: MessageType): String? {
-        if (uriString.startsWith("data:")) return uriString
-        val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return uriString
-        val mime = context.contentResolver.getType(uri) ?: defaultMimeType(messageType)
-
-        val bytes = runCatching {
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                val output = ByteArrayOutputStream()
-                val buffer = ByteArray(8 * 1024)
-                var total = 0
-                while (true) {
-                    val read = input.read(buffer)
-                    if (read <= 0) break
-                    total += read
-                    if (total > MAX_INLINE_MEDIA_BYTES) {
-                        _state.update { it.copy(error = "Media is too large to send over current channel") }
-                        return null
-                    }
-                    output.write(buffer, 0, read)
-                }
-                output.toByteArray()
-            }
-        }.getOrNull() ?: return uriString
-
-        val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
-        return "data:$mime;base64,$encoded"
+    fun reconnect() {
+        val ids = memberIds
+        viewModelScope.launch { ids.forEach { messageRepository.connect(it) } }
     }
 
-    private fun defaultMimeType(messageType: MessageType): String = when (messageType) {
-        MessageType.IMAGE -> "image/*"
-        MessageType.VIDEO -> "video/*"
-        MessageType.AUDIO -> "audio/*"
-        MessageType.FILE -> "application/octet-stream"
-        MessageType.TEXT -> "text/plain"
+    fun updateMembers(selectedIds: Set<String>) {
+        // The picker only lists people this phone has met. Keep members it can't show.
+        val unlisted = memberIds - _members.value.map { it.id }.toSet()
+        viewModelScope.launch { messageRepository.updateGroupMembers(groupId, selectedIds + unlisted) }
     }
 
-    private companion object {
-        const val MAX_INLINE_MEDIA_BYTES = 4 * 1024 * 1024
+    fun onVisible() {
+        notificationManager.onConversationOpened(groupId)
+        viewModelScope.launch { messageRepository.markGroupRead(groupId) }
     }
+
+    fun onHidden() = notificationManager.onConversationClosed(groupId)
 }
-

@@ -1,13 +1,16 @@
 package com.aman4india.bitchat.domain.repository
 
+import com.aman4india.bitchat.domain.model.ChatGroup
 import com.aman4india.bitchat.domain.model.GroupPreview
 import kotlinx.coroutines.flow.Flow
 
 interface GroupRepository {
     fun observeGroupsForUser(userId: String): Flow<List<GroupPreview>>
-    suspend fun createGroup(name: String, createdByUserId: String, memberIds: List<String>): String
+    fun observeGroup(groupId: String): Flow<ChatGroup?>
+    fun observeGroupMemberIds(groupId: String): Flow<List<String>>
+    suspend fun getGroup(groupId: String): ChatGroup?
     suspend fun getGroupMemberIds(groupId: String): List<String>
-    suspend fun updateGroupMembers(groupId: String, ownerUserId: String, memberIds: List<String>)
+    suspend fun getSharedGroups(userId: String, otherUserId: String): List<ChatGroup>
+    suspend fun saveGroup(group: ChatGroup, memberIds: List<String>)
     suspend fun deleteGroup(groupId: String)
 }
-
