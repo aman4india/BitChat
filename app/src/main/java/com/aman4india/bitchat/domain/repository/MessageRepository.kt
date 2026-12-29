@@ -30,6 +30,12 @@ interface MessageRepository {
     /** Adds the owner of [link] and asks their phone to add us, however long that takes to reach them. */
     suspend fun addFriend(link: FriendLink): AddFriendResult
 
+    /** Deletes the chat and the person. */
+    suspend fun removePerson(peerId: String)
+
+    /** Ignores everything from this person, by any route, without telling them. */
+    suspend fun setBlocked(peerId: String, blocked: Boolean)
+
     suspend fun createGroup(name: String, memberIds: Set<String>): String?
     suspend fun updateGroupMembers(groupId: String, memberIds: Set<String>)
     suspend fun deleteDirectConversation(peerId: String)

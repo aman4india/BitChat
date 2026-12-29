@@ -74,7 +74,7 @@ class GroupChatViewModel @Inject constructor(
             combine(p2pConnectionManager.connectionState, internetRelay.state, ::Pair)
         ) { group, ids, peers, (connection, internet) ->
             memberIds = ids.toSet()
-            _members.value = peers.map { GroupMemberItem(it.id, it.name, it.about, it.id in memberIds) }
+            _members.value = peers.filter { !it.isBlocked || it.id in memberIds }.map { GroupMemberItem(it.id, it.name, it.about, it.id in memberIds) }
 
             val others = peers.filter { it.id in memberIds }
             val connected = others.count { connection.linkTo(it) == LinkState.CONNECTED }

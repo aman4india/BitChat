@@ -15,5 +15,6 @@ data class UserPresenceItem(
 data class UsersPresenceState(
     val inRange: List<UserPresenceItem> = emptyList(),
     val outOfRange: List<UserPresenceItem> = emptyList(),
+    val blocked: List<UserPresenceItem> = emptyList(),
     val isLoading: Boolean = true
 )

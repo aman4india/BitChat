@@ -100,13 +100,14 @@ class UserRepositoryImpl @Inject constructor(
             !isPermanentId(link.id) || !isPublicKey(link.key) -> AddFriendResult.INVALID
             // Keys passed on by group members may be wrong, but one from the owner must never be replaced.
             existing?.relayKeyFromOwner == true && existing.relayKey != link.key -> AddFriendResult.DIFFERENT_KEY
-            existing?.relayKeyFromOwner == true && existing.pendingInvite == null -> AddFriendResult.ALREADY_FRIENDS
             else -> {
+                // Also asks someone we have already, because they may have removed us. Adding a blocked
+                // person is a clear enough sign to unblock them.
                 userDao.upsertUser(
                     (existing ?: awayPerson(link.id, link.name))
-                        .copy(relayKey = link.key, relayKeyFromOwner = true, pendingInvite = link.invite)
+                        .copy(relayKey = link.key, relayKeyFromOwner = true, pendingInvite = link.invite, isBlocked = false)
                 )
-                AddFriendResult.ADDED
+                if (existing?.relayKeyFromOwner == true && existing.pendingInvite == null) AddFriendResult.ALREADY_FRIENDS else AddFriendResult.ADDED
             }
         }
     }
@@ -115,7 +116,7 @@ class UserRepositoryImpl @Inject constructor(
         val existing = userDao.getUserById(id)
         // Unlike in person, anyone could claim to be someone we know, so the key has to match.
         if (existing?.isLocalUser == true || existing?.relayKey.let { it != null && it != key }) return false
-        if (!isPermanentId(id) || !isPublicKey(key)) return false
+        if (!isPermanentId(id) || !isPublicKey(key) || userDao.isBlocked(id, key)) return false
         userDao.upsertUser((existing ?: awayPerson(id, name)).copy(relayKey = key, relayKeyFromOwner = true))
         existing?.relayKey == null
     }
@@ -129,6 +130,24 @@ class UserRepositoryImpl @Inject constructor(
         shareProfileDuringDiscovery = false,
         lastSeen = 0L
     )
+
+    override suspend fun isBlocked(peerId: String, key: String?): Boolean = userDao.isBlocked(peerId, key)
+
+    override suspend fun setBlocked(peerId: String, blocked: Boolean) = identityMutex.withLock {
+        userDao.setBlocked(peerId, blocked)
+    }
+
+    override suspend fun removePeer(peerId: String, inSharedGroup: Boolean) = identityMutex.withLock {
+        val peer = userDao.getUserById(peerId)?.takeIf { !it.isLocalUser } ?: return
+        val forgotten = peer.copy(relayKeyFromOwner = false, pendingInvite = null, lastSeen = 0L)
+        when {
+            // The group still needs their name and key, as if another member had introduced them.
+            inSharedGroup -> userDao.upsertUser(forgotten)
+            // The open link refers to them, so they go when it does.
+            peer.endpointId != null -> userDao.upsertUser(forgotten.copy(relayKey = null))
+            else -> userDao.deletePeerById(peerId)
+        }
+    }
 
     override suspend fun getUnconfirmedFriends(): List<User> = userDao.getUnconfirmedFriends()
 
@@ -152,6 +171,7 @@ class UserRepositoryImpl @Inject constructor(
         if (endpointId.isBlank()) return
         // Someone who never identified themselves cannot be reached again under this endpoint id.
         userDao.deleteTransientPeer(endpointId)
+        userDao.deleteRemovedPeer(endpointId)
         userDao.clearEndpoint(endpointId, System.currentTimeMillis())
     }
 

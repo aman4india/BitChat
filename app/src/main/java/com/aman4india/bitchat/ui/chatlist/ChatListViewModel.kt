@@ -63,7 +63,7 @@ class ChatListViewModel @Inject constructor(
             messageRepository.getUnreadCounts(localUserId),
             p2pConnectionManager.connectionState
         ) { peers, groups, latest, unread, connection ->
-            peers.map { it.toPerson(connection) } to
+            peers.filterNot { it.isBlocked }.map { it.toPerson(connection) } to
                 buildConversations(localUserId, peers, groups, latest, unread, connection)
         }.collect { (people, conversations) ->
             _state.update { it.copy(people = people, conversations = conversations, isLoading = false) }
@@ -120,7 +120,7 @@ internal fun buildConversations(
     val names = peers.associate { it.id to it.name }
 
     // People who are away and never wrote are on the People screen.
-    val direct = peers.filter { it.endpointId != null || it.id in latestById }.map { peer ->
+    val direct = peers.filter { !it.isBlocked && (it.endpointId != null || it.id in latestById) }.map { peer ->
         val message = latestById[peer.id]
         val person = peer.toPerson(connection)
         ConversationItem(

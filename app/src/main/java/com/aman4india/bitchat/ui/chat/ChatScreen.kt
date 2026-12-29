@@ -7,6 +7,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aman4india.bitchat.ui.conversation.ConversationActions
 import com.aman4india.bitchat.ui.conversation.ConversationScreen
+import com.aman4india.bitchat.ui.conversation.LinkState
 
 @Composable
 fun ChatScreen(
@@ -26,5 +27,14 @@ fun ChatScreen(
             onHidden = viewModel::onHidden
         )
     }
-    ConversationScreen(state, viewModel.notices, actions)
+    ConversationScreen(state, viewModel.notices, actions) {
+        if (state.canManage) {
+            ChatMenu(
+                name = state.title,
+                isNearby = state.link != LinkState.OUT_OF_RANGE,
+                onRemove = { viewModel.remove(onBack) },
+                onBlock = { viewModel.block(onBack) }
+            )
+        }
+    }
 }

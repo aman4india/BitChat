@@ -21,5 +21,7 @@ data class User(
     /** True when they gave us the key themselves, rather than someone in a shared group. */
     @ColumnInfo(defaultValue = "0") val relayKeyFromOwner: Boolean = false,
     /** The secret from their link, sent along until their phone shows that it has added us too. */
-    val pendingInvite: String? = null
+    val pendingInvite: String? = null,
+    /** Kept rather than deleted, so that they are recognised when they try again. */
+    @ColumnInfo(defaultValue = "0") val isBlocked: Boolean = false
 )

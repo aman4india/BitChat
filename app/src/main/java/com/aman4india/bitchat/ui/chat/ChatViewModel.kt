@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aman4india.bitchat.data.media.MediaStorage
 import com.aman4india.bitchat.domain.model.MessageType
+import com.aman4india.bitchat.domain.model.isPermanentId
 import com.aman4india.bitchat.domain.repository.InternetRelay
 import com.aman4india.bitchat.domain.repository.MessageRepository
 import com.aman4india.bitchat.domain.repository.P2pConnectionManager
@@ -90,7 +91,9 @@ class ChatViewModel @Inject constructor(
             _state.update {
                 it.copy(
                     title = peer?.name ?: it.title.ifBlank { "Unknown person" },
-                    subtitle = when (link) {
+                    blockedReason = if (peer?.isBlocked == true) "You blocked ${peer.name}. You can unblock them under People." else null,
+                    canManage = peer != null && !peer.isBlocked && isPermanentId(peer.id),
+                    subtitle = if (peer?.isBlocked == true) "Blocked" else when (link) {
                         LinkState.CONNECTED -> "Connected"
                         LinkState.CONNECTING -> "Connecting"
                         LinkState.IN_RANGE -> "In range"
@@ -139,6 +142,20 @@ class ChatViewModel @Inject constructor(
 
     fun reconnect() {
         viewModelScope.launch { messageRepository.connect(currentPeerId.value) }
+    }
+
+    fun remove(onDone: () -> Unit) {
+        viewModelScope.launch {
+            messageRepository.removePerson(currentPeerId.value)
+            onDone()
+        }
+    }
+
+    fun block(onDone: () -> Unit) {
+        viewModelScope.launch {
+            messageRepository.setBlocked(currentPeerId.value, true)
+            onDone()
+        }
     }
 
     fun onVisible() {
