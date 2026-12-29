@@ -18,6 +18,9 @@ interface InternetRelay {
     /** Stays connected until cancelled. [onMessage] gets each message once, with its proven sender. */
     suspend fun run(onMessage: suspend (senderKey: String, body: String) -> Unit)
 
+    /** Finds out which connections still work, and replaces those that don't without waiting. */
+    suspend fun refresh()
+
     /** True once at least one relay has accepted the message. Says nothing about it being received. */
     suspend fun send(recipientKey: String, body: String): Boolean
 }

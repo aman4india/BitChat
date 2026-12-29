@@ -117,6 +117,11 @@ class MessageRepositoryImpl @Inject constructor(
         }
     }
 
+    override fun stopSync() {
+        syncedUserId = null
+        syncJob?.cancel()
+    }
+
     // region Sending
 
     override suspend fun sendDirect(peerId: String, content: String, type: MessageType) {

@@ -2,11 +2,9 @@ package com.aman4india.bitchat.ui.chatlist
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.aman4india.bitchat.background.ConnectionKeeper
 import com.aman4india.bitchat.data.local.UnreadCount
 import com.aman4india.bitchat.domain.model.ChatMessage
-import com.aman4india.bitchat.domain.model.DEFAULT_DISPLAY_NAME
-import com.aman4india.bitchat.domain.model.DiscoveryProfile
-import com.aman4india.bitchat.domain.model.DiscoveryProfileCodec
 import com.aman4india.bitchat.domain.model.GroupPreview
 import com.aman4india.bitchat.domain.model.User
 import com.aman4india.bitchat.domain.model.messagePreview
@@ -33,13 +31,12 @@ class ChatListViewModel @Inject constructor(
     private val userRepository: UserRepository,
     private val groupRepository: GroupRepository,
     private val messageRepository: MessageRepository,
-    private val p2pConnectionManager: P2pConnectionManager
+    private val p2pConnectionManager: P2pConnectionManager,
+    private val connectionKeeper: ConnectionKeeper
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ChatListState())
     val state: StateFlow<ChatListState> = _state.asStateFlow()
-
-    private val permissionsGranted = MutableStateFlow(false)
 
     init {
         viewModelScope.launch {
@@ -48,21 +45,6 @@ class ChatListViewModel @Inject constructor(
                 localUser.collect { user ->
                     _state.update { it.copy(yourName = user.name, yourPhotoUri = user.profilePictureUri) }
                 }
-            }
-            launch {
-                localUser.map { it.id }.distinctUntilChanged().collect { id ->
-                    messageRepository.startSync(id)
-                }
-            }
-            launch {
-                // Also re-advertises when the profile is edited, so others see the new name.
-                combine(localUser.map(::endpointName).distinctUntilChanged(), permissionsGranted, ::Pair)
-                    .collect { (name, granted) ->
-                        if (granted) {
-                            p2pConnectionManager.startAdvertising(name)
-                            p2pConnectionManager.startDiscovery()
-                        }
-                    }
             }
             launch {
                 p2pConnectionManager.connectionState.collect { connection ->
@@ -89,17 +71,11 @@ class ChatListViewModel @Inject constructor(
     }
 
     fun onPermissionsChanged(granted: Boolean) {
-        permissionsGranted.value = granted
+        connectionKeeper.checkPermissions()
         _state.update { it.copy(permissionsGranted = granted) }
     }
 
-    fun scanAgain() {
-        viewModelScope.launch {
-            val user = userRepository.getLocalUser() ?: return@launch
-            p2pConnectionManager.startAdvertising(endpointName(user))
-            p2pConnectionManager.startDiscovery()
-        }
-    }
+    fun scanAgain() = connectionKeeper.scanAgain()
 
     fun createGroup(name: String, memberIds: Set<String>, onCreated: (String) -> Unit) {
         if (memberIds.isEmpty()) return
@@ -118,18 +94,6 @@ class ChatListViewModel @Inject constructor(
             }
         }
     }
-
-    override fun onCleared() {
-        p2pConnectionManager.stopAll()
-    }
-
-    private fun endpointName(user: User): String = DiscoveryProfileCodec.encode(
-        if (user.shareProfileDuringDiscovery) {
-            DiscoveryProfile(name = user.name, age = user.age, about = user.about, userId = user.id)
-        } else {
-            DiscoveryProfile(name = DEFAULT_DISPLAY_NAME, age = null, about = null)
-        }
-    )
 }
 
 private fun User.toPerson(connection: P2pConnectionState) = PersonItem(

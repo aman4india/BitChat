@@ -5,6 +5,7 @@ import android.content.ContextWrapper
 import android.net.Uri
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.aman4india.bitchat.background.BackgroundSettings
 import com.aman4india.bitchat.data.local.BitChatDatabase
 import com.aman4india.bitchat.data.media.MediaStorage
 import com.aman4india.bitchat.data.nostr.IdentityStore
@@ -58,14 +59,16 @@ class TestPhone(
             if (sharesProfile) DiscoveryProfile(name, 20, "", id) else DiscoveryProfile(DEFAULT_DISPLAY_NAME, null, null)
         )
     )
-    private val identity = IdentityStore(object : ContextWrapper(context) {
+    private val ownContext = object : ContextWrapper(context) {
         override fun getSharedPreferences(file: String, mode: Int) = super.getSharedPreferences("$name-$file", mode)
-    })
+    }
+    private val identity = IdentityStore(ownContext)
     val relay = FakeRelay(internet ?: FakeInternet(), identity.keys.publicHex, isOnline = internet != null)
     val users = UserRepositoryImpl(db.userDao)
     val groups = GroupRepositoryImpl(db.groupDao)
     val statuses = StatusRepositoryImpl(db.statusDao, db.userDao, radio)
     val media = MediaStorage(context)
+    val background = BackgroundSettings(ownContext)
     suspend fun carried() = db.carriedMessageDao.getAll()
     val messages = MessageRepositoryImpl(
         db.messageDao, radio, groups, users, statuses,
@@ -105,6 +108,13 @@ class FakeRelay(private val internet: FakeInternet, override val publicKey: Stri
         combine(state, internet.items) { state, items -> if (state.isOnline) items else emptyList() }.collect { items ->
             while (next < items.size) items[next++].let { if (it.to == publicKey) onMessage(it.from, it.body) }
         }
+    }
+
+    @Volatile
+    var refreshes = 0
+
+    override suspend fun refresh() {
+        refreshes++
     }
 
     override suspend fun send(recipientKey: String, body: String): Boolean {
@@ -150,8 +160,17 @@ class FakeRadio(val endpointId: String, private val endpointName: String) : P2pC
         connectionState.update { it.copy(connectedPeerIds = it.connectedPeerIds - other.endpointId) }
     }
 
-    override fun startAdvertising(localEndpointName: String) = Unit
-    override fun startDiscovery() = Unit
+    val advertised = CopyOnWriteArrayList<String>()
+
+    @Volatile
+    var stops = 0
+
+    override fun startAdvertising(localEndpointName: String) {
+        advertised += localEndpointName
+        connectionState.update { it.copy(isAdvertising = true) }
+    }
+
+    override fun startDiscovery() = connectionState.update { it.copy(isDiscovering = true) }
 
     override fun connect(endpointId: String) {
         val other = inRange[endpointId] ?: return
@@ -179,7 +198,11 @@ class FakeRadio(val endpointId: String, private val endpointName: String) : P2pC
         return Result.success(Unit)
     }
 
-    override fun stopAll() = Unit
+    override fun stopAll() {
+        stops++
+        for (other in inRange.values.toList()) part(other)
+        connectionState.value = P2pConnectionState()
+    }
 }
 
 /** Waits for background work to produce a non-null, non-empty, non-false result. */

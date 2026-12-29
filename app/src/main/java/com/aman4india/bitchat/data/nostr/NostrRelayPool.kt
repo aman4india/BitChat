@@ -72,6 +72,10 @@ class NostrRelayPool(
         }
     }
 
+    override suspend fun refresh() {
+        if (state.value.isEnabled) coroutineScope { relays.forEach { launch { it.probe() } } }
+    }
+
     override suspend fun send(recipientKey: String, body: String): Boolean {
         val open = relays.filter { it.isOpen }
         if (!state.value.isEnabled || open.isEmpty()) return false
@@ -107,6 +111,10 @@ class NostrRelayPool(
         /** Events refused until we log in. */
         private val held = CopyOnWriteArrayList<String>()
         private var lastSync = 0L
+        private val retryNow = Channel<Unit>(Channel.CONFLATED)
+
+        @Volatile
+        private var probeAnswer: CompletableDeferred<Unit>? = null
 
         val isOpen: Boolean get() = socket != null
 
@@ -120,8 +128,21 @@ class NostrRelayPool(
                 }
                 pause = if (System.currentTimeMillis() - startedAt > MAX_PAUSE_MS) MIN_PAUSE_MS
                 else (pause * 2).coerceAtMost(MAX_PAUSE_MS)
-                delay(pause + Random.nextLong(pause / 2))
+                withTimeoutOrNull(pause + Random.nextLong(pause / 2)) { retryNow.receive() }
             }
+        }
+
+        /** After sleep or a change of network a dead connection can look alive for a long time. */
+        suspend fun probe() {
+            retryNow.trySend(Unit)
+            val connection = socket ?: return
+            val answer = CompletableDeferred<Unit>()
+            probeAnswer = answer
+            // Asks for an event that can't exist, because any answer will do.
+            val nothing = JSONObject().put("ids", JSONArray(listOf("0".repeat(64)))).put("limit", 1)
+            connection.send(JSONArray(listOf("REQ", PROBE, nothing)).toString())
+            if (withTimeoutOrNull(ANSWER_TIMEOUT_MS) { answer.await() } == null) connection.cancel()
+            else connection.send(JSONArray(listOf("CLOSE", PROBE)).toString())
         }
 
         private suspend fun session(onMessage: suspend (String, String) -> Unit) {
@@ -186,7 +207,12 @@ class NostrRelayPool(
             message: JSONArray,
             onMessage: suspend (String, String) -> Unit
         ) {
-            when (message.getString(0)) {
+            val type = message.getString(0)
+            if ((type == "EOSE" || type == "CLOSED") && message.optString(1) == PROBE) {
+                probeAnswer?.complete(Unit)
+                return
+            }
+            when (type) {
                 "EVENT" -> receive(NostrEvent.fromJson(message.getJSONObject(2)), onMessage)
                 "EOSE" -> lastSync = nowSeconds()
                 "OK" -> {
@@ -264,6 +290,7 @@ class NostrRelayPool(
         )
         private const val TAG = "NostrRelayPool"
         private const val INBOX = "inbox"
+        private const val PROBE = "probe"
         private const val AUTH_REQUIRED = "auth-required"
         private const val KIND_LOGIN = 22_242
         private const val MIN_PAUSE_MS = 2_000L
