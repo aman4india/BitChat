@@ -2,9 +2,13 @@ package com.aman4india.bitchat.data.repository
 
 import com.aman4india.bitchat.data.local.UserDao
 import com.aman4india.bitchat.data.nostr.isPublicKey
+import com.aman4india.bitchat.domain.model.AddFriendResult
 import com.aman4india.bitchat.domain.model.DEFAULT_DISPLAY_NAME
+import com.aman4india.bitchat.domain.model.FriendLink
 import com.aman4india.bitchat.domain.model.Introduction
 import com.aman4india.bitchat.domain.model.User
+import com.aman4india.bitchat.domain.model.cleanName
+import com.aman4india.bitchat.domain.model.isPermanentId
 import com.aman4india.bitchat.domain.repository.UserRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -82,7 +86,54 @@ class UserRepositoryImpl @Inject constructor(
 
     // Locked, because reconcilePeerIdentity writes back the whole row and would undo it.
     override suspend fun saveRelayKey(peerId: String, key: String) = identityMutex.withLock {
-        if (isPublicKey(key)) userDao.setKeyFromOwner(peerId, key)
+        if (isPublicKey(key)) {
+            userDao.setKeyFromOwner(peerId, key)
+            // On a direct link both sides introduce themselves, so they have our key as well.
+            userDao.confirmFriend(peerId, key)
+        }
+    }
+
+    override suspend fun addFriend(link: FriendLink): AddFriendResult = identityMutex.withLock {
+        val existing = userDao.getUserById(link.id)
+        when {
+            existing?.isLocalUser == true -> AddFriendResult.YOURSELF
+            !isPermanentId(link.id) || !isPublicKey(link.key) -> AddFriendResult.INVALID
+            // Keys passed on by group members may be wrong, but one from the owner must never be replaced.
+            existing?.relayKeyFromOwner == true && existing.relayKey != link.key -> AddFriendResult.DIFFERENT_KEY
+            existing?.relayKeyFromOwner == true && existing.pendingInvite == null -> AddFriendResult.ALREADY_FRIENDS
+            else -> {
+                userDao.upsertUser(
+                    (existing ?: awayPerson(link.id, link.name))
+                        .copy(relayKey = link.key, relayKeyFromOwner = true, pendingInvite = link.invite)
+                )
+                AddFriendResult.ADDED
+            }
+        }
+    }
+
+    override suspend fun acceptFriend(id: String, name: String, key: String): Boolean = identityMutex.withLock {
+        val existing = userDao.getUserById(id)
+        // Unlike in person, anyone could claim to be someone we know, so the key has to match.
+        if (existing?.isLocalUser == true || existing?.relayKey.let { it != null && it != key }) return false
+        if (!isPermanentId(id) || !isPublicKey(key)) return false
+        userDao.upsertUser((existing ?: awayPerson(id, name)).copy(relayKey = key, relayKeyFromOwner = true))
+        existing?.relayKey == null
+    }
+
+    private fun awayPerson(id: String, name: String) = User(
+        id = id,
+        name = name.cleanName(),
+        age = 0,
+        about = "",
+        profilePictureUri = null,
+        shareProfileDuringDiscovery = false,
+        lastSeen = 0L
+    )
+
+    override suspend fun getUnconfirmedFriends(): List<User> = userDao.getUnconfirmedFriends()
+
+    override suspend fun confirmFriend(peerId: String, key: String) = identityMutex.withLock {
+        userDao.confirmFriend(peerId, key)
     }
 
     override suspend fun introduce(people: List<Introduction>) = identityMutex.withLock {
@@ -91,16 +142,7 @@ class UserRepositoryImpl @Inject constructor(
                 userDao.setKeyFromGroup(person.id, person.relayKey)
             } else {
                 userDao.upsertUser(
-                    User(
-                        id = person.id,
-                        name = person.name.take(MAX_NAME_LENGTH).ifBlank { DEFAULT_DISPLAY_NAME },
-                        age = 0,
-                        about = "",
-                        profilePictureUri = null,
-                        shareProfileDuringDiscovery = false,
-                        lastSeen = 0L,
-                        relayKey = person.relayKey
-                    )
+                    awayPerson(person.id, person.name).copy(relayKey = person.relayKey)
                 )
             }
         }
@@ -120,9 +162,5 @@ class UserRepositoryImpl @Inject constructor(
 
     override suspend fun deletePeer(userId: String) {
         userDao.deletePeerById(userId)
-    }
-
-    private companion object {
-        const val MAX_NAME_LENGTH = 40
     }
 }

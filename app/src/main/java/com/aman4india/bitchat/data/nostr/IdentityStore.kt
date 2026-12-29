@@ -2,6 +2,9 @@ package com.aman4india.bitchat.data.nostr
 
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import java.security.SecureRandom
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -22,7 +25,21 @@ class IdentityStore @Inject constructor(@ApplicationContext context: Context) {
         get() = preferences.getBoolean(INTERNET_ENABLED, true)
         set(value) = preferences.edit().putBoolean(INTERNET_ENABLED, value).apply()
 
+    private val _invite by lazy { MutableStateFlow(preferences.getString(INVITE, null) ?: createInvite()) }
+
+    /** Whoever has it, from our friend link, is accepted as a friend. */
+    val invite: StateFlow<String> get() = _invite
+
+    fun renewInvite() {
+        _invite.value = createInvite()
+    }
+
+    private fun createInvite(): String = ByteArray(16).also(SecureRandom()::nextBytes).toHex().also {
+        preferences.edit().putString(INVITE, it).apply()
+    }
+
     private companion object {
+        const val INVITE = "invite"
         const val PRIVATE_KEY = "private_key"
         const val INTERNET_ENABLED = "internet_enabled"
     }

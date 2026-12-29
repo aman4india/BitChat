@@ -77,6 +77,7 @@ class ChatViewModel @Inject constructor(
         ) { peer, connection, internet ->
             val around = when {
                 peer?.relayKey == null -> "Out of range"
+                peer.pendingInvite != null -> "Waiting for their phone"
                 internet.isOnline -> "Over the internet"
                 connection.connectedPeerIds.isNotEmpty() -> "Through people nearby"
                 else -> "Out of range"

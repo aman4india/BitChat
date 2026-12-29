@@ -13,6 +13,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -32,17 +36,29 @@ import com.aman4india.bitchat.ui.conversation.LinkState
 fun UsersPresenceScreen(
     onBack: () -> Unit,
     onOpenChat: (String) -> Unit,
+    onAddFriend: () -> Unit,
     viewModel: UsersPresenceViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    UsersPresenceContent(state, onBack, onOpenChat)
+    UsersPresenceContent(state, onBack, onOpenChat, onAddFriend)
 }
 
 @Composable
-fun UsersPresenceContent(state: UsersPresenceState, onBack: () -> Unit, onOpenChat: (String) -> Unit) {
+fun UsersPresenceContent(
+    state: UsersPresenceState,
+    onBack: () -> Unit,
+    onOpenChat: (String) -> Unit,
+    onAddFriend: () -> Unit = {}
+) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = { FieldTopBar("People", onBack) }
+        topBar = {
+            FieldTopBar("People", onBack) {
+                IconButton(onClick = onAddFriend) {
+                    Icon(Icons.Rounded.PersonAdd, contentDescription = "Add a friend")
+                }
+            }
+        }
     ) { padding ->
         if (!state.isLoading && state.inRange.isEmpty() && state.outOfRange.isEmpty()) {
             Box(
@@ -52,7 +68,7 @@ fun UsersPresenceContent(state: UsersPresenceState, onBack: () -> Unit, onOpenCh
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    "You haven't met anyone yet. People show up here once their phone comes into range.",
+                    "No one here yet. People show up once their phone comes into range, or when you add them with the button above.",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -67,7 +83,9 @@ fun UsersPresenceContent(state: UsersPresenceState, onBack: () -> Unit, onOpenCh
             contentPadding = PaddingValues(bottom = padding.calculateBottomPadding() + 16.dp)
         ) {
             section("In range", state.inRange, onOpenChat)
-            val (met, introduced) = state.outOfRange.partition { it.lastSeen > 0 }
+            val (met, others) = state.outOfRange.partition { it.lastSeen > 0 }
+            val (added, introduced) = others.partition { it.isFriend }
+            section("Added by code or link", added, onOpenChat)
             section("Met before", met, onOpenChat)
             section("From your groups", introduced, onOpenChat)
         }

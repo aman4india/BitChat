@@ -5,6 +5,9 @@ import com.aman4india.bitchat.core.logging.P2pTraceLogger
 import com.aman4india.bitchat.data.local.MessageDao
 import com.aman4india.bitchat.data.local.UnreadCount
 import com.aman4india.bitchat.data.media.MediaStorage
+import com.aman4india.bitchat.data.nostr.IdentityStore
+import com.aman4india.bitchat.domain.model.AddFriendResult
+import com.aman4india.bitchat.domain.model.FriendLink
 import com.aman4india.bitchat.domain.model.ChatGroup
 import com.aman4india.bitchat.domain.model.ChatMessage
 import com.aman4india.bitchat.domain.model.DEFAULT_DISPLAY_NAME
@@ -38,6 +41,8 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -65,6 +70,7 @@ class MessageRepositoryImpl @Inject constructor(
     private val statusRepository: StatusRepository,
     private val internetRelay: InternetRelay,
     private val bridge: MessageBridge,
+    private val identity: IdentityStore,
     private val mediaStorage: MediaStorage,
     private val notificationManager: BitChatNotificationManager
 ) : MessageRepository {
@@ -81,6 +87,9 @@ class MessageRepositoryImpl @Inject constructor(
     private val sentOnLink = ConcurrentHashMap<SendKey, Boolean>()
     private val relayRequests = Channel<Unit>(Channel.CONFLATED)
     private val bridgeRequests = Channel<Unit>(Channel.CONFLATED)
+    /** When each friend request last left, by invite. */
+    private val requestsRelayed = ConcurrentHashMap<String, Long>()
+    private val requestsBridged = ConcurrentHashMap<String, Long>()
     private val expectedFiles = ConcurrentHashMap<String, P2pPayloadEnvelope>()
 
     override fun getDirectMessages(userId: String, peerId: String): Flow<List<ChatMessage>> =
@@ -172,6 +181,32 @@ class MessageRepositoryImpl @Inject constructor(
         }
     }
 
+    private val _newFriends = MutableSharedFlow<User>(extraBufferCapacity = 16)
+    override val newFriends: Flow<User> = _newFriends.asSharedFlow()
+
+    override suspend fun addFriend(link: FriendLink): AddFriendResult =
+        userRepository.addFriend(link).also { if (it == AddFriendResult.ADDED) sendAround() }
+
+    /** Friend requests that are due, for people who aren't directly connected. */
+    private suspend fun friendRequests(sentAt: Map<String, Long>, againAfterMs: Long): List<User> {
+        val connected = p2pConnectionManager.connectionState.value.connectedPeerIds
+        return userRepository.getUnconfirmedFriends().filter {
+            it.endpointId !in connected && (sentAt[it.pendingInvite] ?: 0L) <= System.currentTimeMillis() - againAfterMs
+        }
+    }
+
+    private suspend fun friendRequest(friend: User): String? {
+        val localUser = userRepository.getLocalUser() ?: return null
+        val request = P2pPayloadEnvelope(P2pPayloadKind.FRIEND_REQUEST, "friend-${friend.id}", localUser.id)
+        return P2pPayloadCodec.encode(introduceTo(friend, request))
+    }
+
+    /** Someone who may not have added us yet ignores anything that doesn't come with their invite. */
+    private suspend fun introduceTo(peer: User?, payload: P2pPayloadEnvelope): P2pPayloadEnvelope {
+        val invite = peer?.pendingInvite ?: return payload
+        return payload.copy(invite = invite, displayName = userRepository.getLocalUser()?.name)
+    }
+
     /** Looks for texts that can't go directly and sends them over the internet and through people nearby. */
     private fun sendAround() {
         relayRequests.trySend(Unit)
@@ -186,6 +221,10 @@ class MessageRepositoryImpl @Inject constructor(
     /** Sends waiting texts over the internet to people we aren't directly connected to. */
     private suspend fun relayWaiting() {
         if (!internetRelay.state.value.isOnline) return
+        for (friend in friendRequests(requestsRelayed, RELAY_AGAIN_MS)) {
+            if (!internetRelay.send(friend.relayKey ?: continue, friendRequest(friend) ?: continue)) continue
+            requestsRelayed[friend.pendingInvite ?: continue] = System.currentTimeMillis()
+        }
         // Relays may drop a message, so one that was never confirmed is sent again after a while.
         for (candidate in textsForPeopleAway()) {
             if (candidate.relayedAt > System.currentTimeMillis() - RELAY_AGAIN_MS) continue
@@ -199,6 +238,10 @@ class MessageRepositoryImpl @Inject constructor(
 
     /** Leaves waiting texts with the bridge, which hands them to whoever is or comes nearby. */
     private suspend fun bridgeWaiting() {
+        for (friend in friendRequests(requestsBridged, MessageBridge.CARRY_MS)) {
+            bridge.post(friend.relayKey ?: continue, friendRequest(friend) ?: continue)
+            requestsBridged[friend.pendingInvite ?: continue] = System.currentTimeMillis()
+        }
         for (candidate in textsForPeopleAway()) {
             if (candidate.bridgedAt > System.currentTimeMillis() - MessageBridge.CARRY_MS) continue
             val message = messageDao.getMessage(candidate.messageId) ?: continue
@@ -216,7 +259,7 @@ class MessageRepositoryImpl @Inject constructor(
             messageDao.removeFromOutbox(message.id, peerId)
             return null
         }
-        return P2pPayloadEnvelope(
+        val payload = P2pPayloadEnvelope(
             kind = if (group != null) P2pPayloadKind.GROUP_MESSAGE else P2pPayloadKind.DIRECT_MESSAGE,
             messageId = message.id,
             senderId = message.senderId,
@@ -230,6 +273,7 @@ class MessageRepositoryImpl @Inject constructor(
             messageType = message.messageType,
             timestamp = message.timestamp
         )
+        return introduceTo(userRepository.findPeer(peerId), payload)
     }
 
     /** Lets group members reach each other over the internet even if they never met. */
@@ -435,6 +479,8 @@ class MessageRepositoryImpl @Inject constructor(
             }
 
             P2pPayloadKind.GROUP_SYNC -> handleGroupSync(payload)
+            // People on a direct link already know each other. These always come sealed.
+            P2pPayloadKind.FRIEND_REQUEST, P2pPayloadKind.FRIEND_ACCEPT -> Unit
             P2pPayloadKind.BRIDGE -> bridge.accept(event.endpointId, payload) { senderKey, body ->
                 handleRemote(localUserId, senderKey, body, TransportType.BRIDGE)
             }
@@ -455,12 +501,31 @@ class MessageRepositoryImpl @Inject constructor(
         transport: TransportType
     ) {
         val payload = P2pPayloadCodec.decode(body) ?: return
-        val sender = userRepository.findPeer(payload.senderId)
+        var sender = userRepository.findPeer(payload.senderId)
+        val wantsIn = payload.kind == P2pPayloadKind.FRIEND_REQUEST || sender?.relayKey == null
+        if (wantsIn && payload.invite == identity.invite.value) {
+            val isNew = userRepository.acceptFriend(payload.senderId, payload.displayName.orEmpty(), senderKey)
+            sender = userRepository.findPeer(payload.senderId)
+            if (isNew && sender != null) {
+                _newFriends.tryEmit(sender)
+                if (payload.kind == P2pPayloadKind.FRIEND_REQUEST) {
+                    notificationManager.notifyIncoming(sender.id, false, sender.name, "Added you as a friend")
+                }
+            }
+        }
         if (sender == null || sender.id != payload.senderId || sender.relayKey != senderKey) {
             P2pTraceLogger.warn("remote_from_stranger", "kind=${payload.kind} transport=$transport")
             return
         }
+        // Whatever they send us shows that they have added us.
+        if (sender.pendingInvite != null) userRepository.confirmFriend(sender.id, senderKey)
         when (payload.kind) {
+            P2pPayloadKind.FRIEND_REQUEST -> sendByAnyRoute(
+                sender.id,
+                P2pPayloadEnvelope(P2pPayloadKind.FRIEND_ACCEPT, payload.messageId, localUserId),
+                alsoBridge = transport == TransportType.BRIDGE
+            )
+            P2pPayloadKind.FRIEND_ACCEPT -> Unit
             P2pPayloadKind.DIRECT_MESSAGE, P2pPayloadKind.GROUP_MESSAGE ->
                 if (payload.messageType == MessageType.TEXT) {
                     acceptMessage(localUserId, payload, payload.content.orEmpty(), transport)
@@ -583,7 +648,7 @@ class MessageRepositoryImpl @Inject constructor(
     /** Directly if there is a link, otherwise over the internet or through people nearby if we know their key. */
     private suspend fun sendByAnyRoute(peerId: String, payload: P2pPayloadEnvelope, alsoBridge: Boolean = false) {
         val peer = userRepository.findPeer(peerId) ?: return
-        val body = P2pPayloadCodec.encode(payload)
+        val body = P2pPayloadCodec.encode(introduceTo(peer, payload))
         val link = peer.endpointId?.takeIf { it in p2pConnectionManager.connectionState.value.connectedPeerIds }
         if (link != null && p2pConnectionManager.sendMessage(link, body).isSuccess) return
         val key = peer.relayKey ?: return

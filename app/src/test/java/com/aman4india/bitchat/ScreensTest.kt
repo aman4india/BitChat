@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import com.aman4india.bitchat.domain.model.DeliveryStatus
+import com.aman4india.bitchat.domain.model.FriendLink
 import com.aman4india.bitchat.domain.model.MessageType
 import com.aman4india.bitchat.domain.model.Status
 import com.aman4india.bitchat.domain.repository.InternetRelayState
@@ -32,6 +33,9 @@ import com.aman4india.bitchat.ui.conversation.ConversationScreen
 import com.aman4india.bitchat.ui.conversation.ConversationState
 import com.aman4india.bitchat.ui.conversation.LinkState
 import com.aman4india.bitchat.ui.conversation.MessageItem
+import com.aman4india.bitchat.ui.friend.AddFriendActions
+import com.aman4india.bitchat.ui.friend.AddFriendContent
+import com.aman4india.bitchat.ui.friend.AddFriendState
 import com.aman4india.bitchat.ui.profile.ProfileActions
 import com.aman4india.bitchat.ui.profile.ProfileContent
 import com.aman4india.bitchat.ui.profile.ProfileState
@@ -245,6 +249,46 @@ class ScreensTest {
         settle()
         compose.onNodeWithText("Off. BitChat disconnects", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Open app settings").assertDoesNotExist()
+    }
+
+    @Test
+    fun `friend code offers every way to add someone`() {
+        var state by mutableStateOf(AddFriendState("Aman Singh", FriendLink("a".repeat(36), "Aman Singh", "b".repeat(64), "c".repeat(32)).toString()))
+        val used = mutableListOf<String>()
+        show {
+            AddFriendContent(
+                state,
+                AddFriendActions({ used += "scan" }, { used += "share" }, {
+                    used += "paste"
+                    state = state.copy(found = FriendLink("p".repeat(36), "Priya", "b".repeat(64), "c".repeat(32)))
+                }, { used += "new" }, { used += "add" })
+            )
+        }
+        compose.onNodeWithContentDescription("Your friend code").assertIsDisplayed()
+        shot("friend")
+        compose.onNodeWithText("Scan a friend's code").performClick()
+        compose.onNodeWithText("Send my link").performClick()
+        compose.onNodeWithText("Paste a friend's link").performClick()
+        settle()
+        compose.onNodeWithText("Add Priya?").assertIsDisplayed()
+        compose.onNodeWithText("Add friend").performClick()
+        assertEquals(listOf("scan", "share", "paste", "add"), used)
+    }
+
+    @Test
+    fun `friend code in dark theme`() {
+        val link = FriendLink("a".repeat(36), "Aman Singh", "b".repeat(64), "c".repeat(32)).toString()
+        show(dark = true) { AddFriendContent(AddFriendState("Aman Singh", link), AddFriendActions()) }
+        shot("friend-dark")
+    }
+
+    @Test
+    fun `an empty home points to adding a friend`() {
+        var opened = false
+        show { ChatListContent(ChatListState(isLoading = false), onAddFriend = { opened = true }) }
+        shot("home-empty")
+        compose.onNodeWithText("Add a friend").performClick()
+        assertEquals(true, opened)
     }
 
     @Test

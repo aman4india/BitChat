@@ -18,6 +18,7 @@ import com.aman4india.bitchat.domain.model.ChatMessage
 import com.aman4india.bitchat.domain.model.DEFAULT_DISPLAY_NAME
 import com.aman4india.bitchat.domain.model.DiscoveryProfile
 import com.aman4india.bitchat.domain.model.DiscoveryProfileCodec
+import com.aman4india.bitchat.domain.model.FriendLink
 import com.aman4india.bitchat.domain.model.User
 import com.aman4india.bitchat.domain.repository.InternetRelay
 import com.aman4india.bitchat.domain.repository.InternetRelayState
@@ -62,7 +63,7 @@ class TestPhone(
     private val ownContext = object : ContextWrapper(context) {
         override fun getSharedPreferences(file: String, mode: Int) = super.getSharedPreferences("$name-$file", mode)
     }
-    private val identity = IdentityStore(ownContext)
+    val identity = IdentityStore(ownContext)
     val relay = FakeRelay(internet ?: FakeInternet(), identity.keys.publicHex, isOnline = internet != null)
     val users = UserRepositoryImpl(db.userDao)
     val groups = GroupRepositoryImpl(db.groupDao)
@@ -72,7 +73,7 @@ class TestPhone(
     suspend fun carried() = db.carriedMessageDao.getAll()
     val messages = MessageRepositoryImpl(
         db.messageDao, radio, groups, users, statuses,
-        relay, MessageBridge(db.carriedMessageDao, db.seenRelayEventDao, db.messageDao, users, radio, identity), media, BitChatNotificationManager(context)
+        relay, MessageBridge(db.carriedMessageDao, db.seenRelayEventDao, db.messageDao, users, radio, identity), identity, media, BitChatNotificationManager(context)
     )
 
     init {
@@ -82,6 +83,8 @@ class TestPhone(
             radio.events.subscriptionCount.first { it > 0 }
         }
     }
+
+    val link get() = FriendLink(id, name, identity.keys.publicHex, identity.invite.value)
 
     suspend fun chatWith(other: TestPhone): List<ChatMessage> = messages.getDirectMessages(id, other.id).first()
     suspend fun groupChat(groupId: String): List<ChatMessage> = messages.getGroupMessages(groupId).first()

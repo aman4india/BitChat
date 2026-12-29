@@ -1,8 +1,11 @@
 package com.aman4india.bitchat.domain.repository
 
 import com.aman4india.bitchat.data.local.UnreadCount
+import com.aman4india.bitchat.domain.model.AddFriendResult
 import com.aman4india.bitchat.domain.model.ChatMessage
+import com.aman4india.bitchat.domain.model.FriendLink
 import com.aman4india.bitchat.domain.model.MessageType
+import com.aman4india.bitchat.domain.model.User
 import kotlinx.coroutines.flow.Flow
 
 interface MessageRepository {
@@ -20,6 +23,12 @@ interface MessageRepository {
     suspend fun markDirectRead(peerId: String)
     suspend fun markGroupRead(groupId: String)
     suspend fun connect(peerId: String)
+
+    /** People who just opened our link. */
+    val newFriends: Flow<User>
+
+    /** Adds the owner of [link] and asks their phone to add us, however long that takes to reach them. */
+    suspend fun addFriend(link: FriendLink): AddFriendResult
 
     suspend fun createGroup(name: String, memberIds: Set<String>): String?
     suspend fun updateGroupMembers(groupId: String, memberIds: Set<String>)

@@ -115,6 +115,7 @@ fun ChatListScreen(
     onOpenUsers: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenStatus: () -> Unit,
+    onAddFriend: () -> Unit,
     viewModel: ChatListViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -127,6 +128,7 @@ fun ChatListScreen(
         onOpenUsers = onOpenUsers,
         onOpenSettings = onOpenSettings,
         onOpenStatus = onOpenStatus,
+        onAddFriend = onAddFriend,
         onRequestPermissions = requestPermissions,
         onScanAgain = viewModel::scanAgain,
         onDelete = viewModel::delete,
@@ -188,6 +190,7 @@ fun ChatListContent(
     onOpenUsers: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onOpenStatus: () -> Unit = {},
+    onAddFriend: () -> Unit = {},
     onRequestPermissions: () -> Unit = {},
     onScanAgain: () -> Unit = {},
     onDelete: (List<ConversationItem>) -> Unit = {},
@@ -297,7 +300,9 @@ fun ChatListContent(
                 item(key = "empty") {
                     EmptyNote(
                         if (query.isNotBlank()) "No chats match \"${query.trim()}\"."
-                        else "Your chats will appear here. When someone nearby opens BitChat, tap them to say hello."
+                        else "Your chats will appear here. When someone nearby opens BitChat, tap them to say hello.",
+                        action = if (query.isBlank()) "Add a friend" else null,
+                        onAction = onAddFriend
                     )
                 }
             }
@@ -487,16 +492,22 @@ private fun RadarField(
 }
 
 @Composable
-private fun EmptyNote(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.bodyLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.Center,
+private fun EmptyNote(text: String, action: String?, onAction: () -> Unit) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(20.dp),
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 40.dp, vertical = 36.dp)
-    )
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+        if (action != null) Button(onClick = onAction) { Text(action, style = MaterialTheme.typography.labelLarge) }
+    }
 }
 
 @Composable

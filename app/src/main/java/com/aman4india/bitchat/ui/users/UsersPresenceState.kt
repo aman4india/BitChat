@@ -7,7 +7,9 @@ data class UserPresenceItem(
     val name: String,
     val about: String,
     val link: LinkState,
-    val lastSeen: Long
+    val lastSeen: Long,
+    /** Known from their own link rather than from a group. */
+    val isFriend: Boolean = false
 )
 
 data class UsersPresenceState(

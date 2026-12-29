@@ -79,6 +79,9 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.secp256k1.android)
 
+    // Friend codes. Scans without Google Play or internet.
+    implementation(libs.zxing.embedded)
+
     // Image Loading - Fixed reference
     implementation(libs.coil.compose)
 

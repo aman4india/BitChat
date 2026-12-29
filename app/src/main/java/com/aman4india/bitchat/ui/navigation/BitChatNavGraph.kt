@@ -20,10 +20,12 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import com.aman4india.bitchat.ui.chat.ChatScreen
 import com.aman4india.bitchat.ui.chatlist.ChatListScreen
 import com.aman4india.bitchat.ui.components.LocalScreenTransitionScope
 import com.aman4india.bitchat.ui.components.LocalSharedTransitionScope
+import com.aman4india.bitchat.ui.friend.AddFriendScreen
 import com.aman4india.bitchat.ui.groupchat.GroupChatScreen
 import com.aman4india.bitchat.ui.profile.ProfileScreen
 import com.aman4india.bitchat.ui.settings.SettingsScreen
@@ -73,6 +75,7 @@ fun BitChatNavGraph(
                         onOpenPeerChat = { openConversation(Screen.Chat.createRoute(it)) },
                         onOpenGroupChat = { openConversation(Screen.GroupChat.createRoute(it)) },
                         onOpenUsers = { navController.navigate(Screen.UsersPresence.route) { launchSingleTop = true } },
+                        onAddFriend = { navController.navigate(Screen.AddFriend.createRoute()) { launchSingleTop = true } },
                         onOpenSettings = { navController.navigate(Screen.Settings.route) { launchSingleTop = true } },
                         onOpenStatus = { navController.navigate(Screen.Status.route) { launchSingleTop = true } }
                     )
@@ -83,8 +86,12 @@ fun BitChatNavGraph(
                 screen(Screen.UsersPresence.route) {
                     UsersPresenceScreen(
                         onBack = back,
+                        onAddFriend = { navController.navigate(Screen.AddFriend.createRoute()) { launchSingleTop = true } },
                         onOpenChat = { openConversation(Screen.Chat.createRoute(it)) }
                     )
+                }
+                screen(Screen.AddFriend.route) {
+                    AddFriendScreen(onBack = back, onOpenChat = { openConversation(Screen.Chat.createRoute(it)) })
                 }
                 screen(Screen.Status.route) { StatusScreen(onBack = back) }
             }
@@ -92,8 +99,11 @@ fun BitChatNavGraph(
     }
 
     // Runs after the NavHost above has set its graph.
-    LaunchedEffect(pendingRoute) {
-        if (pendingRoute.isNullOrBlank()) return@LaunchedEffect
+    val current = navController.currentBackStackEntryAsState().value?.destination?.route
+    // Without a profile there is nothing to open yet, so it waits until one is saved.
+    val canOpen = current != null && current != Screen.Profile.route
+    LaunchedEffect(pendingRoute, canOpen) {
+        if (pendingRoute.isNullOrBlank() || !canOpen) return@LaunchedEffect
         openConversation(pendingRoute)
         onPendingRouteConsumed()
     }
