@@ -50,8 +50,7 @@ class MainActivity : ComponentActivity() {
                     BitChatNavGraph(
                         navController = rememberNavController(),
                         startDestination = startState.startDestination,
-                        // Without a profile there is no conversation to open.
-                        pendingRoute = targetRoute.takeIf { startState.startDestination == Screen.ChatList.route },
+                        pendingRoute = targetRoute,
                         onPendingRouteConsumed = { pendingRoute.value = null }
                     )
                 }
@@ -76,6 +75,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun extractRouteFromIntent(intent: Intent?): String? {
+        if (intent?.action == Intent.ACTION_VIEW) return intent.dataString?.let(Screen.AddFriend::createRoute)
         val routeType = intent?.getStringExtra(BitChatNotificationManager.EXTRA_CHAT_TYPE) ?: return null
         return when (routeType) {
             BitChatNotificationManager.CHAT_TYPE_DIRECT -> {

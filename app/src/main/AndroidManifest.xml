@@ -18,6 +18,10 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
+    <!-- Scanning a friend's code -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+
     <!-- Permission for NFC -->
     <uses-permission android:name="android.permission.NFC" />
 
@@ -59,7 +63,22 @@
 
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- A friend's link. See FriendLink. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="bitchat-friend" android:host="add" />
+            </intent-filter>
         </activity>
+
+        <activity
+            android:name=".ui.friend.ScanActivity"
+            android:exported="false"
+            android:screenOrientation="unspecified"
+            android:theme="@style/zxing_CaptureTheme" />
 
         <!-- The location type is only used on Android 10 and 11, where Bluetooth scanning needs it.
              The permission that lint asks for only matters from Android 14. -->

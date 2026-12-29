@@ -18,7 +18,7 @@ import com.aman4india.bitchat.domain.model.User
         User::class, ChatMessage::class, ChatGroup::class, GroupMemberCrossRef::class, Status::class,
         OutboxEntry::class, SeenRelayEvent::class, CarriedMessage::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 abstract class BitChatDatabase : RoomDatabase() {
@@ -87,6 +87,12 @@ abstract class BitChatDatabase : RoomDatabase() {
             }
         }
 
-        val MIGRATIONS = arrayOf(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `users` ADD COLUMN `pendingInvite` TEXT")
+            }
+        }
+
+        val MIGRATIONS = arrayOf(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
     }
 }

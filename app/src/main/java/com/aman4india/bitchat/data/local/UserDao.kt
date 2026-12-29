@@ -34,6 +34,12 @@ interface UserDao {
     @Query("UPDATE users SET relayKey = :key WHERE id = :userId AND isLocalUser = 0 AND relayKey IS NULL")
     suspend fun setKeyFromGroup(userId: String, key: String)
 
+    @Query("SELECT * FROM users WHERE pendingInvite IS NOT NULL AND relayKey IS NOT NULL AND isLocalUser = 0")
+    suspend fun getUnconfirmedFriends(): List<User>
+
+    @Query("UPDATE users SET pendingInvite = NULL WHERE id = :userId AND relayKey = :key AND pendingInvite IS NOT NULL")
+    suspend fun confirmFriend(userId: String, key: String)
+
     @Query("DELETE FROM users WHERE id = :userId AND isLocalUser = 0")
     suspend fun deletePeerById(userId: String)
 

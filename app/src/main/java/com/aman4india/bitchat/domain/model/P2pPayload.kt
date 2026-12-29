@@ -12,6 +12,9 @@ enum class P2pPayloadKind {
     PROFILE_SHARE,
     GROUP_SYNC,
     STATUS,
+    /** Asks someone whose link we opened to add us too. */
+    FRIEND_REQUEST,
+    FRIEND_ACCEPT,
     /** A sealed message for someone else, to be passed on. */
     BRIDGE
 }
@@ -33,6 +36,8 @@ data class P2pPayloadEnvelope(
     val introductions: List<Introduction> = emptyList(),
     /** The sender's public key for messages over the internet. */
     val relayKey: String? = null,
+    /** The secret from the receiver's link, which proves they gave it out. */
+    val invite: String? = null,
     /** How many phones have carried a bridged message so far. */
     val hops: Int = 0,
     /** When carriers should give up on a bridged message. */
@@ -64,6 +69,7 @@ object P2pPayloadCodec {
                 JSONObject().put("id", it.id).put("name", it.name).put("relayKey", it.relayKey)
             }))
             .put("relayKey", payload.relayKey)
+            .put("invite", payload.invite)
             .put("hops", payload.hops)
             .put("expiresAt", payload.expiresAt)
             .put("fileToken", payload.fileToken)
@@ -91,6 +97,7 @@ object P2pPayloadCodec {
                 memberIds = json.optJSONArray("memberIds").toStringList(),
                 introductions = json.optJSONArray("introductions").toIntroductions(),
                 relayKey = json.optNullableString("relayKey"),
+                invite = json.optNullableString("invite"),
                 hops = json.optInt("hops"),
                 expiresAt = json.optLong("expiresAt"),
                 fileToken = json.optNullableString("fileToken"),

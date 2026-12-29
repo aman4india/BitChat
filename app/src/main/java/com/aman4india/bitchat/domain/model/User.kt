@@ -19,5 +19,7 @@ data class User(
     /** Public key for encrypted messages over the internet. */
     val relayKey: String? = null,
     /** True when they gave us the key themselves, rather than someone in a shared group. */
-    @ColumnInfo(defaultValue = "0") val relayKeyFromOwner: Boolean = false
+    @ColumnInfo(defaultValue = "0") val relayKeyFromOwner: Boolean = false,
+    /** The secret from their link, sent along until their phone shows that it has added us too. */
+    val pendingInvite: String? = null
 )

@@ -22,7 +22,7 @@ class UsersPresenceViewModel @Inject constructor(
     val state: StateFlow<UsersPresenceState> =
         combine(userRepository.getPeers(), p2pConnectionManager.connectionState) { peers, connection ->
             val (inRange, outOfRange) = peers
-                .map { UserPresenceItem(it.id, it.name, it.about, connection.linkTo(it), it.lastSeen) }
+                .map { UserPresenceItem(it.id, it.name, it.about, connection.linkTo(it), it.lastSeen, it.relayKeyFromOwner) }
                 .partition { it.link != LinkState.OUT_OF_RANGE }
             UsersPresenceState(
                 inRange = inRange.sortedWith(

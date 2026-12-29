@@ -1,5 +1,7 @@
 package com.aman4india.bitchat.domain.repository
 
+import com.aman4india.bitchat.domain.model.AddFriendResult
+import com.aman4india.bitchat.domain.model.FriendLink
 import com.aman4india.bitchat.domain.model.Introduction
 import com.aman4india.bitchat.domain.model.User
 import kotlinx.coroutines.flow.Flow
@@ -30,6 +32,15 @@ interface UserRepository {
 
     /** Learns how to reach the other members of a group. Never overrides what they told us themselves. */
     suspend fun introduce(people: List<Introduction>)
+    /** Adds the owner of a link we opened. They are told by [MessageRepository.addFriend]. */
+    suspend fun addFriend(link: FriendLink): AddFriendResult
+
+    /** Adds someone who opened our link. False if we knew them already, or have another key for them. */
+    suspend fun acceptFriend(id: String, name: String, key: String): Boolean
+
+    /** People we added who may not know it yet. */
+    suspend fun getUnconfirmedFriends(): List<User>
+    suspend fun confirmFriend(peerId: String, key: String)
     suspend fun handlePeerOutOfRange(endpointId: String)
     suspend fun forgetAllEndpoints()
     suspend fun deletePeer(userId: String)
