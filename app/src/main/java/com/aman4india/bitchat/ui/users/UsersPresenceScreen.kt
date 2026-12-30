@@ -20,6 +20,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -40,7 +43,7 @@ fun UsersPresenceScreen(
     viewModel: UsersPresenceViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    UsersPresenceContent(state, onBack, onOpenChat, onAddFriend)
+    UsersPresenceContent(state, onBack, onOpenChat, onAddFriend, viewModel::unblock)
 }
 
 @Composable
@@ -48,7 +51,8 @@ fun UsersPresenceContent(
     state: UsersPresenceState,
     onBack: () -> Unit,
     onOpenChat: (String) -> Unit,
-    onAddFriend: () -> Unit = {}
+    onAddFriend: () -> Unit = {},
+    onUnblock: (String) -> Unit = {}
 ) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -60,7 +64,7 @@ fun UsersPresenceContent(
             }
         }
     ) { padding ->
-        if (!state.isLoading && state.inRange.isEmpty() && state.outOfRange.isEmpty()) {
+        if (!state.isLoading && state.inRange.isEmpty() && state.outOfRange.isEmpty() && state.blocked.isEmpty()) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -88,12 +92,12 @@ fun UsersPresenceContent(
             section("Added by code or link", added, onOpenChat)
             section("Met before", met, onOpenChat)
             section("From your groups", introduced, onOpenChat)
+            blockedSection(state.blocked, onUnblock)
         }
     }
 }
 
-private fun LazyListScope.section(title: String, people: List<UserPresenceItem>, onOpenChat: (String) -> Unit) {
-    if (people.isEmpty()) return
+private fun LazyListScope.title(title: String) {
     item(key = title) {
         Text(
             title,
@@ -103,6 +107,30 @@ private fun LazyListScope.section(title: String, people: List<UserPresenceItem>,
                 .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 6.dp)
         )
     }
+}
+
+private fun LazyListScope.blockedSection(people: List<UserPresenceItem>, onUnblock: (String) -> Unit) {
+    if (people.isEmpty()) return
+    title("Blocked")
+    items(people, key = { it.id }) { person ->
+        PersonRow(
+            id = person.id,
+            name = person.name,
+            detail = "",
+            modifier = Modifier.animateItem(),
+            trailing = {
+                TextButton(
+                    onClick = { onUnblock(person.id) },
+                    modifier = Modifier.semantics { contentDescription = "Unblock ${person.name}" }
+                ) { Text("Unblock") }
+            }
+        )
+    }
+}
+
+private fun LazyListScope.section(title: String, people: List<UserPresenceItem>, onOpenChat: (String) -> Unit) {
+    if (people.isEmpty()) return
+    title(title)
     // Keys are shared between sections, so someone coming into range glides up to their new place.
     items(people, key = { it.id }) { person ->
         PersonRow(

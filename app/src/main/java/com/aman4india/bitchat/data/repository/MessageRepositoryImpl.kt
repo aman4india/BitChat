@@ -168,6 +168,7 @@ class MessageRepositoryImpl @Inject constructor(
 
     /** Saves the message for everyone it is meant for, then sends it to those who are in range. */
     private suspend fun deliver(message: ChatMessage) {
+        if (message.groupId == null && userRepository.isBlocked(message.receiverId)) return
         val recipients = message.groupId
             ?.let { groupRepository.getGroupMemberIds(it) - message.senderId }
             ?: listOf(message.receiverId)
@@ -185,7 +186,32 @@ class MessageRepositoryImpl @Inject constructor(
     override val newFriends: Flow<User> = _newFriends.asSharedFlow()
 
     override suspend fun addFriend(link: FriendLink): AddFriendResult =
-        userRepository.addFriend(link).also { if (it == AddFriendResult.ADDED) sendAround() }
+        userRepository.addFriend(link).also {
+            if (it != AddFriendResult.ADDED && it != AddFriendResult.ALREADY_FRIENDS) return@also
+            requestsRelayed.remove(link.invite)
+            requestsBridged.remove(link.invite)
+            sendAround()
+        }
+
+    override suspend fun removePerson(peerId: String) {
+        val localUserId = userRepository.getLocalUser()?.id ?: return
+        val peer = userRepository.findPeer(peerId) ?: return
+        userRepository.removePeer(peer.id, groupRepository.getSharedGroups(localUserId, peer.id).isNotEmpty())
+        messageDao.deleteDirectConversation(localUserId, peer.id)
+        messageDao.cleanOutbox()
+        statusRepository.removeFrom(peer.id)
+        notificationManager.dismiss(peer.id)
+    }
+
+    override suspend fun setBlocked(peerId: String, blocked: Boolean) {
+        val peer = userRepository.findPeer(peerId) ?: return
+        userRepository.setBlocked(peer.id, blocked)
+        if (!blocked) return
+        // Texts to a shared group still go out, like to any other member.
+        messageDao.getWaitingFor(peer.id).filter { it.groupId == null }.forEach { messageDao.giveUp(it.id) }
+        statusRepository.removeFrom(peer.id)
+        notificationManager.dismiss(peer.id)
+    }
 
     /** Friend requests that are due, for people who aren't directly connected. */
     private suspend fun friendRequests(sentAt: Map<String, Long>, againAfterMs: Long): List<User> {
@@ -454,6 +480,8 @@ class MessageRepositoryImpl @Inject constructor(
     private suspend fun handlePayload(localUserId: String, event: P2pEvent.MessageReceived) {
         val payload = P2pPayloadCodec.decode(event.message) ?: return
         if (payload.senderId.isBlank() || payload.senderId == localUserId) return
+        val isBlocked = userRepository.isBlocked(payload.senderId, payload.relayKey)
+        if (isBlocked && payload.kind !in FROM_BLOCKED) return
 
         when (payload.kind) {
             P2pPayloadKind.DIRECT_MESSAGE, P2pPayloadKind.GROUP_MESSAGE -> {
@@ -475,7 +503,11 @@ class MessageRepositoryImpl @Inject constructor(
             P2pPayloadKind.PROFILE_SHARE -> {
                 val peer = identify(event.endpointId, payload) ?: return
                 payload.relayKey?.let { userRepository.saveRelayKey(peer.id, it) }
-                catchUp(localUserId, peer.id, event.endpointId)
+                if (isBlocked) {
+                    scope.launch { sendWaiting(event.endpointId) }
+                } else {
+                    catchUp(localUserId, peer.id, event.endpointId)
+                }
             }
 
             P2pPayloadKind.GROUP_SYNC -> handleGroupSync(payload)
@@ -501,6 +533,7 @@ class MessageRepositoryImpl @Inject constructor(
         transport: TransportType
     ) {
         val payload = P2pPayloadCodec.decode(body) ?: return
+        if (payload.kind !in FROM_BLOCKED && userRepository.isBlocked(payload.senderId, senderKey)) return
         var sender = userRepository.findPeer(payload.senderId)
         val wantsIn = payload.kind == P2pPayloadKind.FRIEND_REQUEST || sender?.relayKey == null
         if (wantsIn && payload.invite == identity.invite.value) {
@@ -637,6 +670,7 @@ class MessageRepositoryImpl @Inject constructor(
         arrivedBy: TransportType
     ) {
         scope.launch {
+            if (userRepository.isBlocked(peerId)) return@launch
             sendByAnyRoute(
                 peerId,
                 P2pPayloadEnvelope(kind = kind, messageId = messageId, senderId = localUserId),
@@ -791,7 +825,7 @@ class MessageRepositoryImpl @Inject constructor(
         val peer = userRepository.findPeer(peerId)
         messageDao.deleteDirectConversation(localUserId, peer?.id ?: peerId)
         // Someone in range would be rediscovered at once, and someone with a key can still write to us.
-        if (peer != null && peer.endpointId == null && peer.relayKey == null) userRepository.deletePeer(peer.id)
+        if (peer != null && peer.endpointId == null && peer.relayKey == null && !peer.isBlocked) userRepository.deletePeer(peer.id)
     }
 
     private data class SendKey(val endpointId: String, val messageId: String)
@@ -802,5 +836,13 @@ class MessageRepositoryImpl @Inject constructor(
         const val RETRY_INTERVAL_MS = 30_000L
         const val RELAY_AGAIN_MS = 12 * 60 * 60 * 1000L
         const val MAX_INTRODUCTIONS = 60
+
+        /**
+         * What still counts from a blocked person: confirmations of our own texts to a shared group, who
+         * they are, and sealed parcels they carry for others.
+         */
+        val FROM_BLOCKED = setOf(
+            P2pPayloadKind.DELIVERY_ACK, P2pPayloadKind.READ_ACK, P2pPayloadKind.PROFILE_SHARE, P2pPayloadKind.BRIDGE
+        )
     }
 }

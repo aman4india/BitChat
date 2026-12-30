@@ -12,5 +12,6 @@ interface StatusRepository {
     /** Sends this device's current statuses to someone who just connected. */
     suspend fun shareWith(endpointId: String)
     suspend fun receive(status: Status)
+    suspend fun removeFrom(userId: String)
     suspend fun removeExpired()
 }

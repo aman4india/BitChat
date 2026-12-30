@@ -18,6 +18,9 @@ interface StatusDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(status: Status)
 
+    @Query("DELETE FROM statuses WHERE userId = :userId")
+    suspend fun deleteFrom(userId: String)
+
     @Query("DELETE FROM statuses WHERE id = :id")
     suspend fun delete(id: String)
 

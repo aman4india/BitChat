@@ -17,6 +17,12 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import com.aman4india.bitchat.domain.model.DeliveryStatus
@@ -24,6 +30,7 @@ import com.aman4india.bitchat.domain.model.FriendLink
 import com.aman4india.bitchat.domain.model.MessageType
 import com.aman4india.bitchat.domain.model.Status
 import com.aman4india.bitchat.domain.repository.InternetRelayState
+import com.aman4india.bitchat.ui.chat.ChatMenu
 import com.aman4india.bitchat.ui.chatlist.ChatListContent
 import com.aman4india.bitchat.ui.chatlist.ChatListState
 import com.aman4india.bitchat.ui.chatlist.ConversationItem
@@ -289,6 +296,47 @@ class ScreensTest {
         shot("home-empty")
         compose.onNodeWithText("Add a friend").performClick()
         assertEquals(true, opened)
+    }
+
+    @Test
+    fun `removing and blocking ask first`() {
+        val done = mutableListOf<String>()
+        show {
+            ConversationScreen(chat, emptyFlow(), ConversationActions()) {
+                ChatMenu("Priya Sharma", isNearby = false, onRemove = { done += "remove" }, onBlock = { done += "block" })
+            }
+        }
+        for (choice in listOf("Remove", "Block")) {
+            compose.onNodeWithContentDescription("More").performClick()
+            settle()
+            // The menu is a window of its own, which can't be touched here.
+            compose.onNodeWithText(choice).performSemanticsAction(SemanticsActions.OnClick)
+            settle()
+            compose.onNodeWithText("$choice Priya Sharma?").assertIsDisplayed()
+            val isButton = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
+            compose.onNode(hasText(choice) and isButton).performClick()
+            settle()
+        }
+        assertEquals(listOf("remove", "block"), done)
+        shot("chat-menu")
+    }
+
+    @Test
+    fun `blocked people can be unblocked`() {
+        var unblocked = ""
+        show {
+            UsersPresenceContent(
+                UsersPresenceState(
+                    outOfRange = listOf(UserPresenceItem("p1", "Priya Sharma", "", LinkState.OUT_OF_RANGE, now - 60_000)),
+                    blocked = listOf(UserPresenceItem("p2", "Ravi Kumar", "", LinkState.OUT_OF_RANGE, 0L)),
+                    isLoading = false
+                ),
+                onBack = {}, onOpenChat = {}, onUnblock = { unblocked = it }
+            )
+        }
+        shot("blocked")
+        compose.onNodeWithContentDescription("Unblock Ravi Kumar").performClick()
+        assertEquals("p2", unblocked)
     }
 
     @Test

@@ -29,8 +29,10 @@ class BitChatNotificationManager @Inject constructor(
 
     fun onConversationOpened(conversationId: String) {
         openConversationId = conversationId
-        NotificationManagerCompat.from(context).cancel(conversationId.hashCode())
+        dismiss(conversationId)
     }
+
+    fun dismiss(conversationId: String) = NotificationManagerCompat.from(context).cancel(conversationId.hashCode())
 
     fun onConversationClosed(conversationId: String) {
         if (openConversationId == conversationId) openConversationId = null

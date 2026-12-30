@@ -47,6 +47,7 @@ class MigrationTest {
         assertEquals(DeliveryStatus.PENDING, db.messageDao.getMessage("m3")?.deliveryStatus)
         assertEquals(null, db.userDao.getLocalUser()?.relayKey)
         assertEquals(0, db.userDao.getUnconfirmedFriends().size)
+        assertEquals(false, db.userDao.getLocalUser()?.isBlocked)
         assertEquals(0, db.carriedMessageDao.getAll().size)
         assertEquals(false, db.seenRelayEventDao.contains("x"))
         db.close()

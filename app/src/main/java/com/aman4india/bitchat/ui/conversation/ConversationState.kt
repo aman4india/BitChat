@@ -22,7 +22,9 @@ data class ConversationState(
     val input: String = "",
     val isReady: Boolean = false,
     /** Set when the conversation can't be opened at all. */
-    val blockedReason: String? = null
+    val blockedReason: String? = null,
+    /** Whether there is someone to remove or block. Not before we know who they really are. */
+    val canManage: Boolean = false
 )
 
 data class MessageItem(

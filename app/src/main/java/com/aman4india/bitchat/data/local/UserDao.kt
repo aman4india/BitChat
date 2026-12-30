@@ -40,6 +40,17 @@ interface UserDao {
     @Query("UPDATE users SET pendingInvite = NULL WHERE id = :userId AND relayKey = :key AND pendingInvite IS NOT NULL")
     suspend fun confirmFriend(userId: String, key: String)
 
+    /** Also true for a blocked person's key under another id. */
+    @Query("SELECT EXISTS(SELECT 1 FROM users WHERE isBlocked = 1 AND (id = :userId OR relayKey = :key))")
+    suspend fun isBlocked(userId: String, key: String?): Boolean
+
+    @Query("UPDATE users SET isBlocked = :blocked, pendingInvite = NULL WHERE id = :userId AND isLocalUser = 0")
+    suspend fun setBlocked(userId: String, blocked: Boolean)
+
+    /** People who were removed while in range, and could only be forgotten once they left. */
+    @Query("DELETE FROM users WHERE endpointId = :endpointId AND lastSeen = 0 AND relayKey IS NULL AND isBlocked = 0 AND isLocalUser = 0")
+    suspend fun deleteRemovedPeer(endpointId: String)
+
     @Query("DELETE FROM users WHERE id = :userId AND isLocalUser = 0")
     suspend fun deletePeerById(userId: String)
 

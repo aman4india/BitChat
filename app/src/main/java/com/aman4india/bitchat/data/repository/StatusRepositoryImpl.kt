@@ -41,6 +41,7 @@ class StatusRepositoryImpl @Inject constructor(
         statusDao.insert(status)
         // Outlives the screen it was posted from.
         p2pConnectionManager.connectionState.value.connectedPeerIds.forEach { endpointId ->
+            if (userDao.getUserByEndpointId(endpointId)?.isBlocked == true) return@forEach
             scope.launch { p2pConnectionManager.sendMessage(endpointId, encode(status)) }
         }
     }
@@ -60,6 +61,8 @@ class StatusRepositoryImpl @Inject constructor(
         // A phone with a fast clock must not be able to post something that outlives a day.
         statusDao.insert(status.copy(text = status.text.take(Status.MAX_LENGTH), createdAt = minOf(status.createdAt, now)))
     }
+
+    override suspend fun removeFrom(userId: String) = statusDao.deleteFrom(userId)
 
     override suspend fun removeExpired() =
         statusDao.deleteExpired(before = System.currentTimeMillis() - Status.LIFETIME_MS)

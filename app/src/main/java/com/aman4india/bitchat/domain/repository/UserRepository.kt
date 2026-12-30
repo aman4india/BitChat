@@ -38,6 +38,13 @@ interface UserRepository {
     /** Adds someone who opened our link. False if we knew them already, or have another key for them. */
     suspend fun acceptFriend(id: String, name: String, key: String): Boolean
 
+    /** True if this person, or whoever holds [key], was blocked. */
+    suspend fun isBlocked(peerId: String, key: String? = null): Boolean
+    suspend fun setBlocked(peerId: String, blocked: Boolean)
+
+    /** Forgets someone, or as much as possible while they are in range or [inSharedGroup]. */
+    suspend fun removePeer(peerId: String, inSharedGroup: Boolean)
+
     /** People we added who may not know it yet. */
     suspend fun getUnconfirmedFriends(): List<User>
     suspend fun confirmFriend(peerId: String, key: String)

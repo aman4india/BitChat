@@ -20,7 +20,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -49,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aman4india.bitchat.ui.components.FieldTopBar
+import com.aman4india.bitchat.ui.components.Question
 import com.aman4india.bitchat.ui.theme.Ink
 import com.aman4india.bitchat.ui.theme.bitChat
 import com.journeyapps.barcodescanner.ScanContract
@@ -220,22 +220,6 @@ private fun ButtonLabel(icon: ImageVector, text: String) {
     Icon(icon, contentDescription = null, modifier = Modifier.padding(end = 10.dp))
     Text(text, style = MaterialTheme.typography.labelLarge)
 }
-
-@Composable
-private fun Question(
-    title: String,
-    text: String,
-    confirm: String,
-    onConfirm: () -> Unit,
-    dismiss: String,
-    onDismiss: () -> Unit
-) = AlertDialog(
-    onDismissRequest = onDismiss,
-    title = { Text(title) },
-    text = { Text(text) },
-    confirmButton = { TextButton(onClick = onConfirm) { Text(confirm) } },
-    dismissButton = { TextButton(onClick = onDismiss) { Text(dismiss) } }
-)
 
 private fun Context.shareLink(link: String) {
     val message = "Add me on BitChat: $link\n\n" +
