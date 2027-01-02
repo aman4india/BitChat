@@ -22,5 +22,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "BitChat"
+rootProject.name = "BackRow"
 include(":app")

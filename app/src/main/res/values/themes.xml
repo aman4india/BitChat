@@ -2,7 +2,7 @@
 <resources>
 
     <!-- The window opens in the header colour so the first Compose frame doesn't flash. -->
-    <style name="Theme.BitChat" parent="android:Theme.Material.Light.NoActionBar">
+    <style name="Theme.BackRow" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/brand</item>
     </style>
 </resources>

@@ -7,13 +7,13 @@ plugins {
 }
 
 android {
-    namespace = "com.aman4india.bitchat"
-    compileSdk = 35
+    namespace = "com.aman4india.backrow"
+    compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.aman4india.bitchat"
+        applicationId = "com.aman4india.backrow"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 1
         versionName = "1.0"
 

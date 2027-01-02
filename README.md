@@ -1,16 +1,16 @@
-# BitChat
+# BackRow
 
-An Android app for chatting with people around you without internet, and with your friends when they are far away. In range, phones exchange messages directly over Bluetooth and Wi-Fi, using Google's Nearby Connections. Out of range, texts go end-to-end encrypted over public relays. Phones in between can also pass texts on without any internet. There is no account and no BitChat server. Built with Jetpack Compose.
+An Android app for chatting with people around you without internet, and with your friends when they are far away. In range, phones exchange messages directly over Bluetooth and Wi-Fi, using Google's Nearby Connections. Out of range, texts go end-to-end encrypted over public relays. Phones in between can also pass texts on without any internet. There is no account and no BackRow server. Built with Jetpack Compose.
 
 ## What it does
 
-- **Finds people in range** and shows them on a radar. BitChat connects to everyone in range at the same time, up to 7 people, and reconnects when someone drops out.
+- **Finds people in range** and shows them on a radar. BackRow connects to everyone in range at the same time, up to 7 people, and reconnects when someone drops out.
 - **Direct chats** with pending, sent, delivered and read marks. A message for someone who can't be reached is stored on your phone and sent when they can, even if you closed the app in between.
 - **Friend codes.** Scan a friend's QR code, or open the link they send you, and you can chat without ever having met. Only one of you has to do it.
 - **Internet delivery** for texts. Phones swap keys when they first connect over Bluetooth, or through a friend code. After that, a text to someone out of range goes over the internet. It can be switched off in Settings.
 - **Bridging** for texts, without internet. If A can't reach C but B is near both, or walks from one to the other, B's phone carries A's text to C.
 - **Remove and block.** Both are in a chat's menu. Blocked people are listed under People, where you can unblock them.
-- **Background mode.** BitChat stays connected after you close it, shows a permanent "BitChat is on" notification, and starts again with the phone. Turn it off from the notification or in Settings.
+- **Background mode.** BackRow stays connected after you close it, shows a permanent "BackRow is on" notification, and starts again with the phone. Turn it off from the notification or in Settings.
 - **Photos, videos, audio and files.**
 - **Group chats.** Members who are away get your messages when they are back in range, or over the internet. A group introduces its members to each other, so they can write to it even if they never met.
 - **Status.** Text posts that disappear after 24 hours, passed to the people you connect to.
@@ -26,11 +26,11 @@ Relays can see your internet address and which key a message is for, but not its
 
 A code or link (`FriendLink`) holds the owner's id, name, public key and a random secret. Whoever opens it stores the key and sends the owner an encrypted request with that secret, over the internet or through phones nearby. The owner's phone accepts a request only if the secret is right, so knowing someone's public key isn't enough to write to them. Until the owner's phone answers, every text carries the secret too, and the request is repeated.
 
-Anyone who gets hold of the link can use it. "Make a new code" replaces the secret, which stops old codes and links from working. The link uses its own scheme, `bitchat-friend://`, because there is no website behind it. Many messengers don't make such links tappable, so BitChat can also find one in a copied message. The scanner works without internet or Google Play services.
+Anyone who gets hold of the link can use it. "Make a new code" replaces the secret, which stops old codes and links from working. The link uses its own scheme, `backrow://`, because there is no website behind it. Many messengers don't make such links tappable, so BackRow can also find one in a copied message. The scanner works without internet or Google Play services.
 
 ## How bridging works
 
-A text for someone out of range is sealed with the same encryption as internet delivery and handed to every BitChat phone nearby (`MessageBridge`). Each one offers it to the phones it meets until one of them is the recipient. A text passes through at most 3 phones and is dropped after 24 hours. The confirmation comes back the same way, or by any other route that works. A text that was never confirmed starts again with a new parcel.
+A text for someone out of range is sealed with the same encryption as internet delivery and handed to every BackRow phone nearby (`MessageBridge`). Each one offers it to the phones it meets until one of them is the recipient. A text passes through at most 3 phones and is dropped after 24 hours. The confirmation comes back the same way, or by any other route that works. A text that was never confirmed starts again with a new parcel.
 
 Carriers can't read a text, but they can see which key it is for, and the first one knows whose phone it came from. A phone carries at most 200 texts for others.
 
@@ -39,11 +39,11 @@ Carriers can't read a text, but they can see which key it is for, and the first 
 - You have to meet someone, use their friend code or share a group with them before you can reach them over the internet or through other phones.
 - A friend link is only as safe as the way it was sent: someone who can change it on the way could put their own key in it. Scanning the code from your friend's screen avoids that. There is no way yet to compare keys.
 - Photos, videos, audio, files and statuses only go to phones in direct range.
-- With background mode off, BitChat receives and carries messages only while it is open and for a minute after.
-- While a phone sleeps, messages over the internet can be up to about 15 minutes late. Some phones stop background apps anyway, unless BitChat's battery use is set to Unrestricted.
+- With background mode off, BackRow receives and carries messages only while it is open and for a minute after.
+- While a phone sleeps, messages over the internet can be up to about 15 minutes late. Some phones stop background apps anyway, unless BackRow's battery use is set to Unrestricted.
 - On Android 10 and 11, finding people nearby after a phone restart needs the app to be opened once.
 - Connections in range are accepted automatically, and the first key someone gives you is trusted. Someone close by could pose as a person you haven't met yet, and a group member vouches for the keys of the others. The encryption has not been independently audited, so don't use it for sensitive conversations.
-- Blocking recognises a person's id and key. It hides their messages, also in shared groups, but someone who reinstalls BitChat is a new person to it. If they still have your friend code, make a new one. Your texts to shared groups still reach a blocked member, and their phone may still carry sealed texts for you.
+- Blocking recognises a person's id and key. It hides their messages, also in shared groups, but someone who reinstalls BackRow is a new person to it. If they still have your friend code, make a new one. Your texts to shared groups still reach a blocked member, and their phone may still carry sealed texts for you.
 - Losing the phone without a backup means losing the key. Friends then have to meet your new phone or use its new code.
 - Profile photos stay on your own phone.
 - NFC pairing is not implemented.
@@ -65,7 +65,7 @@ Open the project in Android Studio, or:
 To save a picture of every screen while testing, set `SHOTS` to a folder:
 
 ```bash
-SHOTS=/tmp/bitchat-shots ./gradlew :app:testDebugUnitTest --tests '*ScreensTest'
+SHOTS=/tmp/backrow-shots ./gradlew :app:testDebugUnitTest --tests '*ScreensTest'
 ```
 
 ## Credits
