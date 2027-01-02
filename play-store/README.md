@@ -24,7 +24,7 @@ Draft listing for **BackRow** (`com.aman4india.backrow`).
 > - Add a friend by scanning their code
 > - Out of range? Texts go encrypted over the internet, or through phones in between
 > - Post a status that disappears after 24 hours
-> - Remove or block anyone
+> - Remove, block or report anyone
 >
 > Only classmates, friends and people you write to can see you, unless you choose to show yourself to everyone nearby.
 >
@@ -55,8 +55,9 @@ Must do:
 - [x] Rename the app, its application id and its links. New launcher icon. Target API 36.
 - [x] Make it a chat for people who know each other: hidden from strangers by default, classes joined by code, no age.
 - [ ] Check the name BackRow in a trademark search. The application id can never change after the first upload.
-- [ ] Report a person or message from inside the app. Blocking exists, reporting doesn't.
-- [ ] Terms of use that people accept before they can post.
+- [x] Report a person, message or status from inside the app, and terms of use that people accept first.
+- [ ] Set `backrow.reportEmail` in `gradle.properties`, and read what arrives there. Play expects reports to be acted on.
+- [ ] Have someone who knows the law read the terms (`ui/terms/Terms.kt`). They name no company, address or governing law yet.
 - [ ] Public web pages: privacy policy and child safety standards, with a contact address.
 - [ ] Decide whether to keep the "Show me to everyone nearby" switch. It is off by default, but chatting with strangers is what Play's rules on anonymous and random chat are about.
 - [ ] Release signing with Play App Signing, and an app bundle.

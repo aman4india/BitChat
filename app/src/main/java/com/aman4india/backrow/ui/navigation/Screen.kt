@@ -3,6 +3,9 @@ package com.aman4india.backrow.ui.navigation
 import android.net.Uri
 
 sealed class Screen(val route: String) {
+    /** Asks for agreement before anything else. */
+    object Terms : Screen("terms")
+    object ReadTerms : Screen("read_terms")
     object Profile : Screen("profile")
     object ChatList : Screen("chat_list")
     object Chat : Screen("chat/{peerId}") {

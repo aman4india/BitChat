@@ -31,6 +31,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aman4india.backrow.ui.components.SelectablePersonRow
 import com.aman4india.backrow.ui.conversation.ConversationActions
 import com.aman4india.backrow.ui.conversation.ConversationScreen
+import com.aman4india.backrow.ui.report.ReportSheet
+import com.aman4india.backrow.ui.report.ReportTarget
+import com.aman4india.backrow.ui.report.toReportTarget
 
 @Composable
 fun GroupChatScreen(
@@ -42,6 +45,7 @@ fun GroupChatScreen(
     val members by viewModel.members.collectAsStateWithLifecycle()
     val isClass by viewModel.isClass.collectAsStateWithLifecycle()
     var membersOpen by rememberSaveable { mutableStateOf(false) }
+    var reporting by rememberSaveable { mutableStateOf<ReportTarget?>(null) }
     val actions = remember(viewModel, onBack) {
         ConversationActions(
             onBack = onBack,
@@ -51,7 +55,8 @@ fun GroupChatScreen(
             onRetry = viewModel::retry,
             onReconnect = viewModel::reconnect,
             onVisible = viewModel::onVisible,
-            onHidden = viewModel::onHidden
+            onHidden = viewModel::onHidden,
+            onReport = { reporting = it.toReportTarget("Unknown person") }
         )
     }
 
@@ -67,6 +72,7 @@ fun GroupChatScreen(
         }
     }
 
+    reporting?.let { ReportSheet(it, onDismiss = { reporting = null }) }
     if (membersOpen) {
         MembersSheet(
             members = members,

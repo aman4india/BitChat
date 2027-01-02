@@ -36,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -79,12 +80,17 @@ import com.aman4india.backrow.ui.components.FieldTopBar
 import com.aman4india.backrow.ui.components.arrivalSpring
 import com.aman4india.backrow.ui.components.avatarColor
 import com.aman4india.backrow.ui.components.formatAgo
+import com.aman4india.backrow.ui.report.ReportSheet
+import com.aman4india.backrow.ui.report.ReportTarget
+import com.aman4india.backrow.ui.report.toReportTarget
 import com.aman4india.backrow.ui.theme.backRow
 
 @Composable
 fun StatusScreen(onBack: () -> Unit, viewModel: StatusViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    StatusContent(state, onBack, viewModel::post, viewModel::delete)
+    var reporting by rememberSaveable { mutableStateOf<ReportTarget?>(null) }
+    StatusContent(state, onBack, viewModel::post, viewModel::delete, onReport = { reporting = it })
+    reporting?.let { ReportSheet(it, onDismiss = { reporting = null }) }
 }
 
 @Composable
@@ -92,7 +98,8 @@ fun StatusContent(
     state: StatusState,
     onBack: () -> Unit,
     onPost: (String) -> Unit = {},
-    onDelete: (String) -> Unit = {}
+    onDelete: (String) -> Unit = {},
+    onReport: (ReportTarget) -> Unit = {}
 ) {
     var composing by rememberSaveable { mutableStateOf(false) }
     var viewingUserId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -151,7 +158,17 @@ fun StatusContent(
             // Keeps showing the last thread while the viewer animates out.
             var shown by remember { mutableStateOf(viewing) }
             if (viewing != null) shown = viewing
-            shown?.let { StatusViewer(it, onClose = { viewingUserId = null }, onDelete = onDelete) }
+            shown?.let { thread ->
+                StatusViewer(
+                    thread,
+                    onClose = { viewingUserId = null },
+                    onDelete = onDelete,
+                    onReport = {
+                        viewingUserId = null
+                        onReport(it.toReportTarget(thread.name))
+                    }
+                )
+            }
         }
     }
 
@@ -216,7 +233,7 @@ private fun DrawScope.drawStatusRing(count: Int, color: Color) {
 }
 
 @Composable
-private fun StatusViewer(thread: StatusThread, onClose: () -> Unit, onDelete: (String) -> Unit) {
+private fun StatusViewer(thread: StatusThread, onClose: () -> Unit, onDelete: (String) -> Unit, onReport: (Status) -> Unit) {
     var index by rememberSaveable(thread.userId) { mutableIntStateOf(0) }
     val current = index.coerceAtMost(thread.statuses.lastIndex)
     val status = thread.statuses[current]
@@ -289,6 +306,10 @@ private fun StatusViewer(thread: StatusThread, onClose: () -> Unit, onDelete: (S
                 if (thread.isMine) {
                     IconButton(onClick = { onDelete(status.id) }) {
                         Icon(Icons.Rounded.Delete, contentDescription = "Delete status", tint = Color.White)
+                    }
+                } else {
+                    IconButton(onClick = { onReport(status) }) {
+                        Icon(Icons.Rounded.Flag, contentDescription = "Report status", tint = Color.White)
                     }
                 }
                 IconButton(onClick = onClose) {

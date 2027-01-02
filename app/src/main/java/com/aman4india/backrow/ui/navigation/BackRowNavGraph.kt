@@ -32,6 +32,9 @@ import com.aman4india.backrow.ui.groupchat.GroupChatScreen
 import com.aman4india.backrow.ui.profile.ProfileScreen
 import com.aman4india.backrow.ui.settings.SettingsScreen
 import com.aman4india.backrow.ui.status.StatusScreen
+import com.aman4india.backrow.ui.terms.TermsScreen
+import com.aman4india.backrow.ui.terms.TermsViewModel
+import androidx.hilt.navigation.compose.hiltViewModel
 import com.aman4india.backrow.ui.users.UsersPresenceScreen
 
 private const val SCREEN_MS = 340
@@ -63,6 +66,17 @@ fun BackRowNavGraph(
                 popEnterTransition = { slideInHorizontally(tween(SCREEN_MS, easing = FastOutSlowInEasing)) { -it / 8 } + fadeIn(tween(SCREEN_MS)) },
                 popExitTransition = { slideOutHorizontally(tween(SCREEN_MS, easing = FastOutSlowInEasing)) { it / 4 } + fadeOut(tween(SCREEN_MS)) }
             ) {
+                screen(Screen.Terms.route) {
+                    val viewModel: TermsViewModel = hiltViewModel()
+                    TermsScreen(onAccept = {
+                        viewModel.accept { hasProfile ->
+                            navController.navigate(if (hasProfile) Screen.ChatList.route else Screen.Profile.route) {
+                                popUpTo(Screen.Terms.route) { inclusive = true }
+                            }
+                        }
+                    })
+                }
+                screen(Screen.ReadTerms.route) { TermsScreen(onBack = back) }
                 screen(Screen.Profile.route) {
                     ProfileScreen(
                         onProfileSaved = {
@@ -100,7 +114,12 @@ fun BackRowNavGraph(
                         onDone = { groupId -> if (groupId != null) openConversation(Screen.GroupChat.createRoute(groupId)) else back() }
                     )
                 }
-                screen(Screen.Settings.route) { SettingsScreen(onBack = back) }
+                screen(Screen.Settings.route) { 
+                    SettingsScreen(
+                        onBack = back,
+                        onOpenTerms = { navController.navigate(Screen.ReadTerms.route) { launchSingleTop = true } }
+                    )
+                }
                 screen(Screen.UsersPresence.route) {
                     UsersPresenceScreen(
                         onBack = back,
@@ -118,8 +137,8 @@ fun BackRowNavGraph(
 
     // Runs after the NavHost above has set its graph.
     val current = navController.currentBackStackEntryAsState().value?.destination?.route
-    // Without a profile there is nothing to open yet, so it waits until one is saved.
-    val canOpen = current != null && current != Screen.Profile.route
+    // Waits until the terms are accepted and there is a profile.
+    val canOpen = current != null && current != Screen.Terms.route && current != Screen.Profile.route
     LaunchedEffect(pendingRoute, canOpen) {
         if (pendingRoute.isNullOrBlank() || !canOpen) return@LaunchedEffect
         openConversation(pendingRoute)

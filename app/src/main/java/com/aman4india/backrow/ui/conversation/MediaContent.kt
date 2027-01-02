@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalFoundationApi::class)
+
 package com.aman4india.backrow.ui.conversation
 
 import android.content.ActivityNotFoundException
@@ -20,7 +22,8 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -105,7 +108,7 @@ private fun ImageContent(content: String, modifier: Modifier) {
             .aspectRatio(4f / 3f)
             .clip(MediaShape)
             .background(Color.Black.copy(alpha = 0.12f))
-            .clickable(onClickLabel = "View photo") { expanded = true }
+            .combinedClickable(onClickLabel = "View photo", onLongClick = LocalLongPress.current) { expanded = true }
     )
     if (expanded) {
         FullScreen(onClose = { expanded = false }) {
@@ -127,7 +130,7 @@ private fun VideoContent(content: String, modifier: Modifier) {
             .aspectRatio(4f / 3f)
             .clip(MediaShape)
             .background(Color(0xFF14163A))
-            .clickable(onClickLabel = "Play video") { playing = true }
+            .combinedClickable(onClickLabel = "Play video", onLongClick = LocalLongPress.current) { playing = true }
     ) {
         frame?.let {
             Image(it.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -288,7 +291,7 @@ private fun FileContent(content: String, modifier: Modifier) {
     Row(
         modifier = modifier
             .clip(MediaShape)
-            .clickable(onClickLabel = "Open file") { context.openFile(content) }
+            .combinedClickable(onClickLabel = "Open file", onLongClick = LocalLongPress.current) { context.openFile(content) }
             .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)

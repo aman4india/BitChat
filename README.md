@@ -12,6 +12,8 @@ An Android app for chatting with your class without internet, and with classmate
 - **Internet delivery** for texts. Phones swap keys when they first connect over Bluetooth, or through a friend code. After that, a text to someone out of range goes over the internet. It can be switched off in Settings.
 - **Bridging** for texts, without internet. If A can't reach C but B is near both, or walks from one to the other, B's phone carries A's text to C.
 - **Remove and block.** Both are in a chat's menu. Blocked people are listed under People, where you can unblock them.
+- **Report.** Hold a message, use a chat's menu, or tap the flag on a status. Your email app opens with a report for the developer, and you can block the person in the same step. Photos and files are never attached.
+- **Terms of use** come first, with a confirmation that you are 18 or older. They stay readable in Settings.
 - **Background mode.** BackRow stays connected after you close it, shows a permanent "BackRow is on" notification, and starts again with the phone. Turn it off from the notification or in Settings.
 - **Photos, videos, audio and files.**
 - **Group chats.** Members who are away get your messages when they are back in range, or over the internet. A group introduces its members to each other, so they can write to it even if they never met.
@@ -63,6 +65,7 @@ Carriers can't read a text, but they can see which key it is for, and the first 
 - On Android 10 and 11, finding people nearby after a phone restart needs the app to be opened once.
 - Connections in range are accepted automatically, and the first key someone gives you is trusted. Someone close by could pose as a person you haven't met yet, and a group member vouches for the keys of the others. The encryption has not been independently audited, so don't use it for sensitive conversations.
 - Blocking recognises a person's id and key. It hides their messages, also in shared groups, but someone who reinstalls BackRow is a new person to it. If they still have your friend code, make a new one. Your texts to shared groups still reach a blocked member, and their phone may still carry sealed texts for you.
+- Reports are emails. There is no server, so the developer can't delete messages from phones or shut anyone out of BackRow. What a report says can't be verified either.
 - Losing the phone without a backup means losing the key. Friends then have to meet your new phone or use its new code.
 - Profile photos stay on your own phone.
 - NFC pairing is not implemented.
@@ -75,11 +78,13 @@ Open the project in Android Studio, or:
 ./gradlew :app:assembleDebug
 ```
 
+Before a release, set `backrow.reportEmail` in `gradle.properties` to the address that should receive reports. Everyone who reports something sees it. Release builds fail without it.
+
 ```bash
 ./gradlew :app:testDebugUnitTest
 ```
 
-`TwoPhonesTest` runs two complete copies of the messaging code against each other over a simulated radio, and `InternetDeliveryTest` does the same over a simulated relay. `BridgeTest` checks phones in a line with no internet. `FriendTest` adds people by code, and `FriendLinkAppTest` opens a link in the real app. `ClassTest` covers joining, merging, removing, leaving and impostors, with every phone hidden from strangers. `RemoveAndBlockTest` checks that every route is shut. `BackgroundTest` starts the real app and its background service. `NostrTest` checks the encryption against the official test vectors and the relay connection against a small local relay. Discovery, transfer speed and the connection token that recognition relies on can only be checked on two real phones.
+`TwoPhonesTest` runs two complete copies of the messaging code against each other over a simulated radio, and `InternetDeliveryTest` does the same over a simulated relay. `BridgeTest` checks phones in a line with no internet. `FriendTest` adds people by code, and `FriendLinkAppTest` opens a link in the real app. `ClassTest` covers joining, merging, removing, leaving and impostors, with every phone hidden from strangers. `ReportTest` checks what goes into a report. `RemoveAndBlockTest` checks that every route is shut. `BackgroundTest` starts the real app and its background service. `NostrTest` checks the encryption against the official test vectors and the relay connection against a small local relay. Discovery, transfer speed and the connection token that recognition relies on can only be checked on two real phones.
 
 To save a picture of every screen while testing, set `SHOTS` to a folder:
 

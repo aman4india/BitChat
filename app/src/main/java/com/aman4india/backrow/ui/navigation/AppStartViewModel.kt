@@ -2,6 +2,7 @@ package com.aman4india.backrow.ui.navigation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.aman4india.backrow.data.TermsSettings
 import com.aman4india.backrow.domain.repository.UserRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,7 +19,8 @@ data class AppStartState(
 
 @HiltViewModel
 class AppStartViewModel @Inject constructor(
-    private val userRepository: UserRepository
+    private val userRepository: UserRepository,
+    private val termsSettings: TermsSettings
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(AppStartState())
@@ -34,10 +36,10 @@ class AppStartViewModel @Inject constructor(
             _state.update {
                 it.copy(
                     isLoading = false,
-                    startDestination = if (hasLocalProfile) {
-                        Screen.ChatList.route
-                    } else {
-                        Screen.Profile.route
+                    startDestination = when {
+                        !termsSettings.isAccepted -> Screen.Terms.route
+                        hasLocalProfile -> Screen.ChatList.route
+                        else -> Screen.Profile.route
                     }
                 )
             }

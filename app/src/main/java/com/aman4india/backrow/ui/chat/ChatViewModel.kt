@@ -55,6 +55,7 @@ class ChatViewModel @Inject constructor(
 
     // The peer's id changes from an endpoint id to a permanent one the first time they connect.
     private val currentPeerId = MutableStateFlow(peerId)
+    val currentId: String get() = currentPeerId.value
 
     init {
         viewModelScope.launch {

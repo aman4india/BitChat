@@ -21,6 +21,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,6 +47,7 @@ import com.aman4india.backrow.ui.profile.actions
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
+    onOpenTerms: () -> Unit,
     viewModel: ProfileViewModel = hiltViewModel(),
     internetViewModel: InternetDeliveryViewModel = hiltViewModel(),
     backgroundViewModel: BackgroundViewModel = hiltViewModel()
@@ -71,6 +73,7 @@ fun SettingsScreen(
             ProfileFields(state, remember(viewModel) { viewModel.actions() }, saveLabel = "Save profile")
             InternetDelivery(internet, internetViewModel::setEnabled)
             RunInBackground(background, isBatteryRestricted(), backgroundViewModel::setEnabled)
+            TextButton(onClick = onOpenTerms, modifier = Modifier.padding(start = 8.dp, bottom = 24.dp)) { Text("Terms of use") }
         }
     }
 }

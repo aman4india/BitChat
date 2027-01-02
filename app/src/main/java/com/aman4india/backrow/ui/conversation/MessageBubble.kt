@@ -1,5 +1,7 @@
 package com.aman4india.backrow.ui.conversation
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -10,6 +12,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,12 +21,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,7 +45,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.aman4india.backrow.domain.model.DeliveryStatus
 import com.aman4india.backrow.domain.model.MessageType
@@ -59,6 +67,7 @@ fun MessageBubble(
     endsRun: Boolean,
     animateArrival: Boolean,
     onRetry: () -> Unit,
+    onReport: () -> Unit,
     modifier: Modifier = Modifier,
     waitingNote: String? = null
 ) {
@@ -96,25 +105,28 @@ fun MessageBubble(
         }
         val background = if (message.isMine) colors.myBubble else colors.theirBubble
         val foreground = if (message.isMine) colors.onMyBubble else colors.onTheirBubble
-        CompositionLocalProvider(LocalContentColor provides foreground) {
+        var menuOpen by remember { mutableStateOf(false) }
+        // Your own photos and files have nothing to copy or report.
+        val openMenu = { menuOpen = true }.takeIf { !message.isMine || message.type == MessageType.TEXT }
+        CompositionLocalProvider(LocalContentColor provides foreground, LocalLongPress provides openMenu) {
             Column(
                 modifier = Modifier
                     .widthIn(max = 304.dp)
                     .clip(shape)
                     .background(background)
+                    .then(if (openMenu != null) Modifier.longPress(openMenu) else Modifier)
             ) {
                 if (message.type == MessageType.TEXT) {
-                    SelectionContainer {
-                        Text(
-                            message.content,
-                            style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 8.dp)
-                        )
-                    }
+                    Text(
+                        message.content,
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 8.dp)
+                    )
                 } else {
                     MediaContent(message.content, message.type, Modifier.padding(6.dp))
                 }
                 MessageMeta(message, Modifier.align(Alignment.End))
+                MessageMenu(message, menuOpen, onReport, onDismiss = { menuOpen = false })
             }
         }
         AnimatedVisibility(waitingNote != null) {
@@ -137,6 +149,44 @@ fun MessageBubble(
                     .clip(RoundedCornerShape(12.dp))
                     .clickable(onClick = onRetry)
                     .padding(horizontal = 12.dp, vertical = 14.dp)
+            )
+        }
+    }
+}
+
+/** Opens the message's menu. Photos and files take touches themselves, so they use it too. */
+internal val LocalLongPress = compositionLocalOf<(() -> Unit)?> { null }
+
+private fun Modifier.longPress(onLongPress: () -> Unit) = this
+    .pointerInput(Unit) { detectTapGestures(onLongPress = { onLongPress() }) }
+    .semantics {
+        onLongClick("Message options") {
+            onLongPress()
+            true
+        }
+    }
+
+@Composable
+private fun MessageMenu(message: MessageItem, open: Boolean, onReport: () -> Unit, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    DropdownMenu(expanded = open, onDismissRequest = onDismiss) {
+        if (message.type == MessageType.TEXT) {
+            DropdownMenuItem(
+                text = { Text("Copy") },
+                onClick = {
+                    onDismiss()
+                    context.getSystemService(ClipboardManager::class.java)
+                        .setPrimaryClip(ClipData.newPlainText("Message", message.content))
+                }
+            )
+        }
+        if (!message.isMine) {
+            DropdownMenuItem(
+                text = { Text("Report") },
+                onClick = {
+                    onDismiss()
+                    onReport()
+                }
             )
         }
     }

@@ -16,7 +16,7 @@ import androidx.compose.runtime.setValue
 import com.aman4india.backrow.ui.components.Question
 
 @Composable
-fun ChatMenu(name: String, isNearby: Boolean, onRemove: () -> Unit, onBlock: () -> Unit) {
+fun ChatMenu(name: String, isNearby: Boolean, onRemove: () -> Unit, onBlock: () -> Unit, onReport: () -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
     var removing by rememberSaveable { mutableStateOf(false) }
     var blocking by rememberSaveable { mutableStateOf(false) }
@@ -36,6 +36,13 @@ fun ChatMenu(name: String, isNearby: Boolean, onRemove: () -> Unit, onBlock: () 
                 onClick = {
                     open = false
                     blocking = true
+                }
+            )
+            DropdownMenuItem(
+                text = { Text("Report") },
+                onClick = {
+                    open = false
+                    onReport()
                 }
             )
         }

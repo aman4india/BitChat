@@ -6,6 +6,9 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+// Where reports from the app go. Everyone can see it. Set it in gradle.properties.
+val reportEmail = providers.gradleProperty("backrow.reportEmail").getOrElse("").trim()
+
 android {
     namespace = "com.aman4india.backrow"
     compileSdk = 36
@@ -16,6 +19,8 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "1.0"
+
+        buildConfigField("String", "REPORT_EMAIL", "\"$reportEmail\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -38,10 +43,17 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     testOptions {
         unitTests.isIncludeAndroidResources = true
     }
+}
+
+// A released app whose reports go nowhere would be worse than none.
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    val email = reportEmail
+    doFirst { check('@' in email) { "Set backrow.reportEmail in gradle.properties before building a release." } }
 }
 
 dependencies {

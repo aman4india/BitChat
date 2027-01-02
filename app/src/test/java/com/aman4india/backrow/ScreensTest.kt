@@ -26,6 +26,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
@@ -61,7 +62,12 @@ import com.aman4india.backrow.ui.profile.ProfileContent
 import com.aman4india.backrow.ui.profile.ProfileState
 import com.aman4india.backrow.ui.settings.InternetDelivery
 import com.aman4india.backrow.ui.settings.RunInBackground
+import com.aman4india.backrow.ui.report.ReportContent
+import com.aman4india.backrow.ui.report.ReportTarget
 import com.aman4india.backrow.ui.status.StatusContent
+import com.aman4india.backrow.ui.terms.TermsScreen
+import androidx.compose.material3.Surface
+import androidx.compose.ui.semantics.getOrNull
 import com.aman4india.backrow.ui.status.StatusState
 import com.aman4india.backrow.ui.status.StatusThread
 import com.aman4india.backrow.ui.theme.BackRowTheme
@@ -406,7 +412,7 @@ class ScreensTest {
         val done = mutableListOf<String>()
         show {
             ConversationScreen(chat, emptyFlow(), ConversationActions()) {
-                ChatMenu("Priya Sharma", isNearby = false, onRemove = { done += "remove" }, onBlock = { done += "block" })
+                ChatMenu("Priya Sharma", isNearby = false, onRemove = { done += "remove" }, onBlock = { done += "block" }, onReport = {})
             }
         }
         for (choice in listOf("Remove", "Block")) {
@@ -422,6 +428,86 @@ class ScreensTest {
         }
         assertEquals(listOf("remove", "block"), done)
         shot("chat-menu")
+    }
+
+    @Test
+    fun `terms have to be agreed to`() {
+        var accepted = false
+        show { TermsScreen(onAccept = { accepted = true }, contactEmail = "help@example.com") }
+        shot("terms")
+        compose.onNodeWithText("Continue").assertIsNotEnabled()
+        repeat(4) {
+            compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy)).performTouchInput { swipeUp() }
+            settle()
+        }
+        compose.onNodeWithText("Questions about these terms: help@example.com").assertIsDisplayed()
+        compose.onNodeWithText("I'm 18 or older and I agree to these terms").performClick()
+        settle()
+        compose.onNodeWithText("Continue").performClick()
+        assertEquals(true, accepted)
+    }
+
+    @Test
+    fun `holding a message offers to report it, unless it is yours`() {
+        val reported = mutableListOf<String>()
+        val messages = listOf(
+            MessageItem("a", "p1", null, "Send me money", MessageType.TEXT, DeliveryStatus.READ, now, false),
+            MessageItem("b", "me", null, "No", MessageType.TEXT, DeliveryStatus.READ, now, true),
+            MessageItem("c", "p1", null, "content://photo", MessageType.IMAGE, DeliveryStatus.READ, now, false)
+        )
+        show { ConversationScreen(chat.copy(messages = messages), emptyFlow(), ConversationActions(onReport = { reported += it.id })) }
+        compose.onNodeWithText("No").performTouchInput { longClick() }
+        settle()
+        compose.onNodeWithText("Copy").assertIsDisplayed()
+        compose.onNodeWithText("Report").assertDoesNotExist()
+        compose.onNodeWithText("Copy").performSemanticsAction(SemanticsActions.OnClick)
+        settle()
+        compose.onNodeWithText("Send me money").performTouchInput { longClick() }
+        settle()
+        compose.onNodeWithText("Report").performSemanticsAction(SemanticsActions.OnClick)
+        settle()
+        // A photo takes touches itself.
+        val photo = SemanticsMatcher("opens the photo") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "View photo" }
+        compose.onNode(photo).performTouchInput { longClick() }
+        settle()
+        compose.onNodeWithText("Copy").assertDoesNotExist()
+        compose.onNodeWithText("Report").performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(listOf("a", "c"), reported)
+    }
+
+    @Test
+    fun `a report needs a reason, and blocking is a choice`() {
+        val sent = mutableListOf<String>()
+        val target = ReportTarget("p1", "Priya Sharma", "text", "Send me money", now)
+        show {
+            Surface { ReportContent(target, canBlock = true) { reason, details, block -> sent += "$reason/$details/$block" } }
+        }
+        compose.onNodeWithText("Continue to email").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText("Spam or scam").performScrollTo().performClick()
+        settle()
+        shot("report")
+        compose.onNodeWithText("Continue to email").performScrollTo().performClick()
+        compose.onNodeWithText("What happened? (optional)").performScrollTo().performTextInput("Twice")
+        compose.onNodeWithText("Also block Priya Sharma").performScrollTo().performClick()
+        settle()
+        compose.onNodeWithText("Continue to email").performScrollTo().performClick()
+        assertEquals(listOf("SPAM//true", "SPAM/Twice/false"), sent)
+    }
+
+    @Test
+    fun `someone else's status can be reported`() {
+        var reported: ReportTarget? = null
+        val status = Status("s1", "p1", "Buy my coins", now)
+        show {
+            StatusContent(
+                StatusState(StatusThread("me", "Aman", null, true, emptyList()), listOf(StatusThread("p1", "Priya", null, false, listOf(status))), false),
+                onBack = {}, onReport = { reported = it }
+            )
+        }
+        compose.onNodeWithText("Priya").performClick()
+        settle(900)
+        compose.onNodeWithContentDescription("Report status").performClick()
+        assertEquals(ReportTarget("p1", "Priya", "status", "Buy my coins", now), reported)
     }
 
     @Test

@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -20,10 +21,13 @@ import androidx.test.core.app.ApplicationProvider
 import com.aman4india.backrow.data.nostr.KeyPair
 import com.aman4india.backrow.domain.model.ClassLink
 import com.aman4india.backrow.domain.model.FriendLink
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -45,6 +49,14 @@ class FriendLinkAppTest {
         throw AssertionError("Never showed: $text")
     }
 
+    private fun agreeToTerms() {
+        waitFor("Terms of use")
+        compose.onNodeWithText("Continue").assertIsNotEnabled()
+        compose.onNodeWithText("I'm 18 or older and I agree to these terms").performClick()
+        compose.mainClock.advanceTimeBy(300)
+        compose.onNodeWithText("Continue").performClick()
+    }
+
     @Test
     fun `a link waits for the profile, then adds the friend and opens the chat`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
@@ -55,6 +67,7 @@ class FriendLinkAppTest {
         // Scanning never settles, so step the clock by hand.
         compose.mainClock.autoAdvance = false
         ActivityScenario.launch<MainActivity>(intent).use {
+            agreeToTerms()
             waitFor("Name")
             compose.onNodeWithText("Name").performTextInput("Aman")
             compose.mainClock.advanceTimeBy(300)
@@ -63,6 +76,29 @@ class FriendLinkAppTest {
             compose.onNodeWithText("Add friend").performClick()
             waitFor("Priya")
             waitFor("Waiting for their phone")
+            compose.mainClock.advanceTimeBy(1_000)
+
+            // Report her, and block her with it.
+            compose.onNodeWithContentDescription("More").performClick()
+            waitFor("Report")
+            compose.onNodeWithText("Report").performSemanticsAction(SemanticsActions.OnClick)
+            waitFor("Also block Priya")
+            compose.onNodeWithText("Spam or scam").performSemanticsAction(SemanticsActions.OnClick)
+            compose.mainClock.advanceTimeBy(300)
+            compose.onNodeWithText("Continue to email").performSemanticsAction(SemanticsActions.OnClick)
+            waitFor("BackRow")
+            val email = shadowOf(app).nextStartedActivity
+            assertEquals(Intent.ACTION_SENDTO, email.action)
+            val body = Uri.decode(email.dataString)
+            assertTrue(body, body.startsWith("mailto:") && "Spam or scam" in body && link.id in body && link.key in body)
+            compose.onNodeWithContentDescription("People").performClick()
+            waitFor("Blocked")
+        }
+        // Agreeing once is enough.
+        compose.mainClock.advanceTimeBy(1_000)
+        ActivityScenario.launch<MainActivity>(Intent(app, MainActivity::class.java)).use {
+            waitFor("BackRow")
+            compose.onNodeWithText("Terms of use").assertDoesNotExist()
         }
     }
 
@@ -74,6 +110,7 @@ class FriendLinkAppTest {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link.toString()), app, MainActivity::class.java)
         compose.mainClock.autoAdvance = false
         ActivityScenario.launch<MainActivity>(intent).use {
+            agreeToTerms()
             waitFor("Name")
             compose.onNodeWithText("Name").performTextInput("Aman")
             compose.mainClock.advanceTimeBy(300)

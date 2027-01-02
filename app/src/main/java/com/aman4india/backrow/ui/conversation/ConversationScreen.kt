@@ -73,7 +73,8 @@ data class ConversationActions(
     val onRetry: (String) -> Unit = {},
     val onReconnect: () -> Unit = {},
     val onVisible: () -> Unit = {},
-    val onHidden: () -> Unit = {}
+    val onHidden: () -> Unit = {},
+    val onReport: (MessageItem) -> Unit = {}
 )
 
 @Composable
@@ -127,7 +128,7 @@ fun ConversationScreen(
                 .padding(padding)
         ) {
             if (state.messages != null) {
-                MessageList(state.messages, state::waitingNote, actions.onRetry)
+                MessageList(state.messages, state::waitingNote, actions.onRetry, actions.onReport)
                 if (state.messages.isEmpty()) CenteredNote(state.blockedReason ?: state.emptyNote())
             } else if (state.blockedReason != null) {
                 CenteredNote(state.blockedReason)
@@ -211,7 +212,12 @@ private fun CenteredNote(text: String) {
 }
 
 @Composable
-private fun MessageList(messages: List<MessageItem>, waitingNote: (MessageType) -> String?, onRetry: (String) -> Unit) {
+private fun MessageList(
+    messages: List<MessageItem>,
+    waitingNote: (MessageType) -> String?,
+    onRetry: (String) -> Unit,
+    onReport: (MessageItem) -> Unit
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -245,6 +251,7 @@ private fun MessageList(messages: List<MessageItem>, waitingNote: (MessageType) 
                         endsRun = newer?.senderId != message.senderId || !sameDay(newer.timestamp, message.timestamp),
                         animateArrival = remember { alreadyShown.add(message.id) },
                         onRetry = { onRetry(message.id) },
+                        onReport = { onReport(message) },
                         waitingNote = if (message.id == newestWaitingId) waitingNote(message.type) else null
                     )
                 }
