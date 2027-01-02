@@ -21,10 +21,16 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import com.aman4india.backrow.domain.model.ClassLink
 import com.aman4india.backrow.domain.model.DeliveryStatus
 import com.aman4india.backrow.domain.model.FriendLink
 import com.aman4india.backrow.domain.model.MessageType
@@ -34,6 +40,13 @@ import com.aman4india.backrow.ui.chat.ChatMenu
 import com.aman4india.backrow.ui.chatlist.ChatListContent
 import com.aman4india.backrow.ui.chatlist.ChatListState
 import com.aman4india.backrow.ui.chatlist.ConversationItem
+import com.aman4india.backrow.ui.chatlist.JoiningItem
+import com.aman4india.backrow.ui.classes.ClassInfoContent
+import com.aman4india.backrow.ui.classes.ClassInfoState
+import com.aman4india.backrow.ui.classes.ClassMember
+import com.aman4india.backrow.ui.classes.ClassesActions
+import com.aman4india.backrow.ui.classes.ClassesContent
+import com.aman4india.backrow.ui.classes.ClassesState
 import com.aman4india.backrow.ui.chatlist.PersonItem
 import com.aman4india.backrow.ui.conversation.ConversationActions
 import com.aman4india.backrow.ui.conversation.ConversationScreen
@@ -290,12 +303,102 @@ class ScreensTest {
     }
 
     @Test
-    fun `an empty home points to adding a friend`() {
-        var opened = false
-        show { ChatListContent(ChatListState(isLoading = false), onAddFriend = { opened = true }) }
+    fun `an empty home points to joining a class, and to adding a friend`() {
+        val opened = mutableListOf<String>()
+        show {
+            ChatListContent(ChatListState(isLoading = false), onAddFriend = { opened += "friend" }, onOpenClasses = { opened += "class" })
+        }
         shot("home-empty")
-        compose.onNodeWithText("Add a friend").performClick()
-        assertEquals(true, opened)
+        compose.onNodeWithText("Join or start a class").performClick()
+        compose.onNodeWithContentDescription("New").performClick()
+        settle()
+        compose.onNodeWithText("New group").assertDoesNotExist()
+        compose.onNodeWithText("Add a friend").performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(listOf("class", "friend"), opened)
+    }
+
+    @Test
+    fun `a class that is still being joined can be given up`() {
+        var state by mutableStateOf(home.copy(joining = listOf(
+            JoiningItem("K7M2QXPD4", "", canWaitAnywhere = false), JoiningItem("ABCDEFGHJ", "BSc Physics", canWaitAnywhere = true)
+        )))
+        show { ChatListContent(state, onStopJoining = { code -> state = state.copy(joining = state.joining.filter { it.code != code }) }) }
+        compose.onNodeWithText("Joining BSc Physics").assertIsDisplayed()
+        shot("home-joining")
+        compose.onNodeWithContentDescription("Stop joining class K7M 2QX PD4").performClick()
+        settle()
+        compose.onNodeWithText("Stop joining").performClick()
+        settle()
+        compose.onNodeWithText("Joining class K7M 2QX PD4").assertDoesNotExist()
+        compose.onNodeWithText("Joining BSc Physics").assertIsDisplayed()
+    }
+
+    @Test
+    fun `classes are joined by code or started`() {
+        var state by mutableStateOf(ClassesState())
+        val used = mutableListOf<String>()
+        show {
+            ClassesContent(
+                state,
+                ClassesActions(
+                    { state = state.copy(code = it) }, { used += "join" }, { used += "scan" },
+                    { state = state.copy(found = ClassLink("K7M2QXPD4", "BSc Physics")) },
+                    { state = state.copy(newName = it) }, { used += "create" }, { used += "found" }
+                )
+            )
+        }
+        compose.onNodeWithText("Join class").assertIsNotEnabled()
+        compose.onNodeWithText("Class code").performTextInput("K7M 2QX PD4")
+        settle()
+        shot("classes")
+        compose.onNodeWithText("Join class").performClick()
+        compose.onNodeWithText("Scan a class code").performClick()
+        compose.onNodeWithText("Class name").performScrollTo().performTextInput("DBMS lab")
+        settle()
+        compose.onNodeWithText("Start class").performScrollTo().performClick()
+        compose.onNodeWithText("Paste a class link").performScrollTo().performClick()
+        settle()
+        compose.onNodeWithText("Join BSc Physics?").assertIsDisplayed()
+        compose.onAllNodesWithText("Join class").onLast().performClick()
+        assertEquals(listOf("join", "scan", "create", "found"), used)
+    }
+
+    private val physics = ClassInfoState(
+        "BSc Physics", "K7M 2QX PD4", ClassLink("K7M2QXPD4", "BSc Physics", "a".repeat(36), "b".repeat(64)).toString(),
+        listOf(ClassMember("me", "Aman Singh", "You"), ClassMember("p1", "Priya Sharma", canRemove = true)), canManage = true
+    )
+
+    @Test
+    fun `whoever started a class can remove people and change the code`() {
+        val done = mutableListOf<String>()
+        show { ClassInfoContent(physics, onShare = { done += "share" }, onNewCode = { done += "code" }, onRemove = { done += it }) }
+        compose.onNodeWithContentDescription("Class code K 7 M", substring = true).assertIsDisplayed()
+        shot("class-info")
+        compose.onNodeWithText("Send class link").performClick()
+        compose.onNodeWithText("Make a new code").performScrollTo().performClick()
+        settle()
+        compose.onNodeWithText("Make new code").performClick()
+        settle()
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(4)
+        settle()
+        shot("class-members")
+        compose.onNodeWithContentDescription("Remove Priya Sharma").performClick()
+        settle()
+        compose.onNodeWithText("Remove Priya Sharma?").assertIsDisplayed()
+        compose.onAllNodesWithText("Remove").onLast().performClick()
+        assertEquals(listOf("share", "code", "p1"), done)
+    }
+
+    @Test
+    fun `other members can only share the code`() {
+        show(dark = true) { ClassInfoContent(physics.copy(canManage = false, members = physics.members.map { it.copy(canRemove = false) })) }
+        shot("class-info-dark")
+        compose.onNodeWithText("Send class link").assertIsDisplayed()
+        compose.onNodeWithText("Make a new code").assertDoesNotExist()
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(4)
+        settle()
+        compose.onNodeWithText("Priya Sharma").assertIsDisplayed()
+        compose.onNodeWithText("Remove").assertDoesNotExist()
     }
 
     @Test

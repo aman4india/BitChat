@@ -9,8 +9,14 @@ data class ChatGroup(
     val createdByUserId: String,
     val createdAt: Long = System.currentTimeMillis(),
     /** When the name or members last changed. The newest version wins when two devices sync. */
-    @androidx.room.ColumnInfo(defaultValue = "0") val updatedAt: Long = 0L
+    @androidx.room.ColumnInfo(defaultValue = "0") val updatedAt: Long = 0L,
+    /** The secret that lets people in. Null for an ordinary group. See [ClassCode]. */
+    val classCode: String? = null
 )
+
+/** Whoever started a class runs it. Once they have left, everyone does. */
+fun ChatGroup.isRunBy(userId: String, memberIds: Collection<String>): Boolean =
+    createdByUserId == userId || createdByUserId !in memberIds
 
 @Entity(primaryKeys = ["groupId", "userId"], tableName = "group_members")
 data class GroupMemberCrossRef(

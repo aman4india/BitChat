@@ -23,8 +23,13 @@ data class PersonItem(
     val isConnected: Boolean
 )
 
+/** [canWaitAnywhere] is false when only the code was typed, which takes a classmate nearby. */
+data class JoiningItem(val code: String, val name: String, val canWaitAnywhere: Boolean)
+
 data class ChatListState(
     val conversations: List<ConversationItem> = emptyList(),
+    /** Classes waiting for a classmate to let us in. */
+    val joining: List<JoiningItem> = emptyList(),
     val people: List<PersonItem> = emptyList(),
     val yourName: String = "",
     val yourPhotoUri: String? = null,

@@ -1,6 +1,6 @@
 # Play Store release
 
-Draft listing under the working name **BackRow**. The name is not final and the app itself still says BitChat.
+Draft listing for **BackRow** (`com.aman4india.backrow`).
 
 ## Listing
 
@@ -17,13 +17,16 @@ Draft listing under the working name **BackRow**. The name is not final and the 
 >
 > BackRow connects phones directly over Bluetooth and Wi-Fi, so you can message classmates around you without internet.
 >
+> - Join your class with a code, or start one and share the code
 > - See which classmates are in range
-> - Chat one to one or in study groups
+> - Chat one to one, in study groups or with the whole class
 > - Share photos, videos, audio and files with people in range
-> - Add a classmate by scanning their code
+> - Add a friend by scanning their code
 > - Out of range? Texts go encrypted over the internet, or through phones in between
 > - Post a status that disappears after 24 hours
 > - Remove or block anyone
+>
+> Only classmates, friends and people you write to can see you, unless you choose to show yourself to everyone nearby.
 >
 > There is no account and no phone number. Your chats are stored on your phone.
 >
@@ -37,7 +40,7 @@ Draft listing under the working name **BackRow**. The name is not final and the 
 | `feature-graphic-1024x500.png` | 1024 x 500 |
 | `screenshots/*.png` | 1080 x 1920, six phone screenshots |
 
-The screens are the app's real Compose screens with sample data, except that "BitChat" was replaced by "BackRow". After the rename, make them again:
+The screens are the app's real Compose screens with sample data. After changing a screen, make them again:
 
 ```bash
 SHOTS=/tmp/shots ./gradlew :app:testDebugUnitTest --tests '*StoreShotsTest'
@@ -49,15 +52,15 @@ Copy the pictures used in `source/build.js` to `source/screens`, then run `node 
 
 Must do:
 
-- [ ] Choose the name, check it in a trademark search, then rename the app. The application id can never change after the first upload, so drop `bitchat` from it too. The link scheme `bitchat-friend://` also carries the old name.
-- [ ] Replace the launcher icon, which is still Android Studio's default.
-- [ ] Target API 36. The app targets 35, and Play has required 36 for new apps since 31 August 2026.
+- [x] Rename the app, its application id and its links. New launcher icon. Target API 36.
+- [x] Make it a chat for people who know each other: hidden from strangers by default, classes joined by code, no age.
+- [ ] Check the name BackRow in a trademark search. The application id can never change after the first upload.
 - [ ] Report a person or message from inside the app. Blocking exists, reporting doesn't.
 - [ ] Terms of use that people accept before they can post.
 - [ ] Public web pages: privacy policy and child safety standards, with a contact address.
-- [ ] Make it a chat for people who know each other: show yourself only to friends and classmates by default, join a class by code, and stop broadcasting age. Otherwise Play may treat it as anonymous or random chat, which has to shut out minors.
+- [ ] Decide whether to keep the "Show me to everyone nearby" switch. It is off by default, but chatting with strangers is what Play's rules on anonymous and random chat are about.
 - [ ] Release signing with Play App Signing, and an app bundle.
 - [ ] Play Console forms: data safety, content rating, target audience, foreground service (with a video).
-- [ ] Test discovery, groups and background mode on real phones in a real classroom.
+- [ ] Test discovery, joining a class by typed code, groups and background mode on real phones in a real classroom.
 
 Then: closed test with 12 testers for 14 days in a row (personal accounts created after 13 November 2023), apply for production, release.

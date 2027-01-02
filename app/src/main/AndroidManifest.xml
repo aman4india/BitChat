@@ -63,7 +63,7 @@
 
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- A friend's link. See FriendLink. -->
+            <!-- Links to friends and classes. See FriendLink and ClassLink. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
 
@@ -71,6 +71,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
 
                 <data android:scheme="backrow" android:host="friend" />
+                <data android:host="class" />
             </intent-filter>
         </activity>
 

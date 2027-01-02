@@ -7,6 +7,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.aman4india.backrow.domain.model.CarriedMessage
 import com.aman4india.backrow.domain.model.ChatGroup
 import com.aman4india.backrow.domain.model.ChatMessage
+import com.aman4india.backrow.domain.model.ClassJoin
 import com.aman4india.backrow.domain.model.GroupMemberCrossRef
 import com.aman4india.backrow.domain.model.OutboxEntry
 import com.aman4india.backrow.domain.model.SeenRelayEvent
@@ -16,9 +17,9 @@ import com.aman4india.backrow.domain.model.User
 @Database(
     entities = [
         User::class, ChatMessage::class, ChatGroup::class, GroupMemberCrossRef::class, Status::class,
-        OutboxEntry::class, SeenRelayEvent::class, CarriedMessage::class
+        OutboxEntry::class, SeenRelayEvent::class, CarriedMessage::class, ClassJoin::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 abstract class BackRowDatabase : RoomDatabase() {
@@ -99,6 +100,30 @@ abstract class BackRowDatabase : RoomDatabase() {
             }
         }
 
-        val MIGRATIONS = arrayOf(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `chat_groups` ADD COLUMN `classCode` TEXT")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `class_joins` (`code` TEXT NOT NULL, `name` TEXT NOT NULL, " +
+                        "`hostId` TEXT, `hostKey` TEXT, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`code`))"
+                )
+                // Age is gone. Older Android versions can't drop a column, so the table is copied without it.
+                db.execSQL(
+                    "CREATE TABLE `users_new` (`id` TEXT NOT NULL, `endpointId` TEXT, `name` TEXT NOT NULL, " +
+                        "`about` TEXT NOT NULL, `profilePictureUri` TEXT, `shareProfileDuringDiscovery` INTEGER NOT NULL, " +
+                        "`isLocalUser` INTEGER NOT NULL, `lastSeen` INTEGER NOT NULL, `relayKey` TEXT, " +
+                        "`relayKeyFromOwner` INTEGER NOT NULL DEFAULT 0, `pendingInvite` TEXT, " +
+                        "`isBlocked` INTEGER NOT NULL DEFAULT 0, `isContact` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))"
+                )
+                val kept = "id, endpointId, name, about, profilePictureUri, shareProfileDuringDiscovery, isLocalUser, " +
+                    "lastSeen, relayKey, relayKeyFromOwner, pendingInvite, isBlocked"
+                db.execSQL("INSERT INTO users_new ($kept, isContact) SELECT $kept, relayKeyFromOwner FROM users")
+                db.execSQL("DROP TABLE users")
+                db.execSQL("ALTER TABLE users_new RENAME TO users")
+            }
+        }
+
+        val MIGRATIONS = arrayOf(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10,
+            MIGRATION_10_11)
     }
 }

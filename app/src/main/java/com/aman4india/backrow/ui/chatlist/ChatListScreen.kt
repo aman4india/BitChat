@@ -57,6 +57,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -96,7 +98,9 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aman4india.backrow.core.permissions.NearbyPermissions
 import com.aman4india.backrow.core.permissions.hasPermission
+import com.aman4india.backrow.domain.model.ClassCode
 import com.aman4india.backrow.ui.components.Avatar
+import com.aman4india.backrow.ui.components.Question
 import com.aman4india.backrow.ui.components.FieldTopBar
 import com.aman4india.backrow.ui.components.RADAR_CAPACITY
 import com.aman4india.backrow.ui.components.Radar
@@ -116,6 +120,7 @@ fun ChatListScreen(
     onOpenSettings: () -> Unit,
     onOpenStatus: () -> Unit,
     onAddFriend: () -> Unit,
+    onOpenClasses: () -> Unit,
     viewModel: ChatListViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -129,6 +134,8 @@ fun ChatListScreen(
         onOpenSettings = onOpenSettings,
         onOpenStatus = onOpenStatus,
         onAddFriend = onAddFriend,
+        onOpenClasses = onOpenClasses,
+        onStopJoining = viewModel::stopJoining,
         onRequestPermissions = requestPermissions,
         onScanAgain = viewModel::scanAgain,
         onDelete = viewModel::delete,
@@ -191,6 +198,8 @@ fun ChatListContent(
     onOpenSettings: () -> Unit = {},
     onOpenStatus: () -> Unit = {},
     onAddFriend: () -> Unit = {},
+    onOpenClasses: () -> Unit = {},
+    onStopJoining: (String) -> Unit = {},
     onRequestPermissions: () -> Unit = {},
     onScanAgain: () -> Unit = {},
     onDelete: (List<ConversationItem>) -> Unit = {},
@@ -200,6 +209,8 @@ fun ChatListContent(
     var searching by rememberSaveable { mutableStateOf(false) }
     var selectedIds by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    var menuOpen by rememberSaveable { mutableStateOf(false) }
+    var stoppingCode by rememberSaveable { mutableStateOf<String?>(null) }
     var newGroupOpen by rememberSaveable { mutableStateOf(false) }
 
     val selected = state.conversations.filter { it.id in selectedIds }
@@ -252,18 +263,31 @@ fun ChatListContent(
         },
         floatingActionButton = {
             AnimatedVisibility(
-                visible = state.people.isNotEmpty() && !selecting,
+                visible = !state.isLoading && !selecting,
                 enter = scaleIn(arrivalSpring()) + fadeIn(),
                 exit = scaleOut() + fadeOut()
             ) {
-                ExtendedFloatingActionButton(
-                    onClick = { newGroupOpen = true },
-                    expanded = atTop,
-                    icon = { Icon(Icons.Rounded.Add, contentDescription = "New group") },
-                    text = { Text("New group", style = MaterialTheme.typography.labelLarge) },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                )
+                Box {
+                    ExtendedFloatingActionButton(
+                        onClick = { menuOpen = true },
+                        expanded = atTop,
+                        icon = { Icon(Icons.Rounded.Add, contentDescription = "New") },
+                        text = { Text("New", style = MaterialTheme.typography.labelLarge) },
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    )
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        fun choose(action: () -> Unit) = {
+                            menuOpen = false
+                            action()
+                        }
+                        DropdownMenuItem(text = { Text("Join or start a class") }, onClick = choose(onOpenClasses))
+                        DropdownMenuItem(text = { Text("Add a friend") }, onClick = choose(onAddFriend))
+                        if (state.people.isNotEmpty()) {
+                            DropdownMenuItem(text = { Text("New group") }, onClick = choose { newGroupOpen = true })
+                        }
+                    }
+                }
             }
         }
     ) { padding ->
@@ -296,13 +320,16 @@ fun ChatListContent(
                     )
                 }
             }
-            if (!state.isLoading && shown.isEmpty()) {
+            if (!searching) items(state.joining, key = { "joining ${it.code}" }, contentType = { "joining" }) { joining ->
+                JoiningRow(joining, { stoppingCode = joining.code }, Modifier.animateItem())
+            }
+            if (!state.isLoading && shown.isEmpty() && (query.isNotBlank() || state.joining.isEmpty())) {
                 item(key = "empty") {
                     EmptyNote(
                         if (query.isNotBlank()) "No chats match \"${query.trim()}\"."
-                        else "Your chats will appear here. When someone nearby opens BackRow, tap them to say hello.",
-                        action = if (query.isBlank()) "Add a friend" else null,
-                        onAction = onAddFriend
+                        else "Join your class with its code, and your classmates show up here.",
+                        action = if (query.isBlank()) "Join or start a class" else null,
+                        onAction = onOpenClasses
                     )
                 }
             }
@@ -339,6 +366,19 @@ fun ChatListContent(
                 confirmDelete = false
             },
             onDismiss = { confirmDelete = false }
+        )
+    }
+    state.joining.find { it.code == stoppingCode }?.let { joining ->
+        Question(
+            title = "Stop joining ${joining.title()}?",
+            text = "You can enter the code again at any time.",
+            confirm = "Stop joining",
+            onConfirm = {
+                stoppingCode = null
+                onStopJoining(joining.code)
+            },
+            dismiss = "Keep waiting",
+            onDismiss = { stoppingCode = null }
         )
     }
     if (newGroupOpen) {
@@ -507,6 +547,32 @@ private fun EmptyNote(text: String, action: String?, onAction: () -> Unit) {
             textAlign = TextAlign.Center
         )
         if (action != null) Button(onClick = onAction) { Text(action, style = MaterialTheme.typography.labelLarge) }
+    }
+}
+
+private fun JoiningItem.title() = name.ifBlank { "class ${ClassCode.display(code)}" }
+
+@Composable
+private fun JoiningRow(joining: JoiningItem, onStop: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 76.dp)
+            .padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Avatar(id = joining.code, name = joining.name, size = 54.dp, isGroup = true)
+        Column(Modifier.weight(1f)) {
+            Text("Joining ${joining.title()}", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                if (joining.canWaitAnywhere) "Waiting for a classmate's phone to let you in"
+                else "Waiting for a classmate nearby. Check the code if this takes long.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        IconButton(onClick = onStop) { Icon(Icons.Rounded.Close, contentDescription = "Stop joining ${joining.title()}") }
     }
 }
 

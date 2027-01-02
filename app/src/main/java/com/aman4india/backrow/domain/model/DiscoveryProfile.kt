@@ -4,7 +4,6 @@ const val DEFAULT_DISPLAY_NAME = "BackRow User"
 
 data class DiscoveryProfile(
     val name: String,
-    val age: Int?,
     val about: String?,
     /** The peer's permanent id. Absent when they keep their profile private. */
     val userId: String? = null
@@ -22,10 +21,9 @@ object DiscoveryProfileCodec {
 
     fun encode(profile: DiscoveryProfile): String {
         val name = profile.name.clean(MAX_NAME_BYTES).ifBlank { DEFAULT_DISPLAY_NAME }
-        val age = profile.age?.takeIf { it in 1..999 }?.toString().orEmpty()
         val about = profile.about.orEmpty().clean(MAX_ABOUT_BYTES)
         val id = profile.userId.orEmpty().clean(MAX_ID_BYTES)
-        return listOf(PREFIX, name, age, about, id).joinToString("|")
+        return listOf(PREFIX, name, about, id).joinToString("|")
     }
 
     fun decode(endpointName: String): DiscoveryProfile? {
@@ -33,9 +31,8 @@ object DiscoveryProfileCodec {
         if (parts.size < 2 || parts.first() != PREFIX) return null
         return DiscoveryProfile(
             name = parts[1].ifBlank { DEFAULT_DISPLAY_NAME },
-            age = parts.getOrNull(2)?.toIntOrNull(),
-            about = parts.getOrNull(3)?.ifBlank { null },
-            userId = parts.getOrNull(4)?.ifBlank { null }
+            about = parts.getOrNull(2)?.ifBlank { null },
+            userId = parts.getOrNull(3)?.ifBlank { null }
         )
     }
 

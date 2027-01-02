@@ -51,6 +51,13 @@ class ChatListViewModel @Inject constructor(
                     _state.update { it.copy(isScanning = connection.isDiscovering, radioError = connection.error) }
                 }
             }
+            launch {
+                groupRepository.observeJoins().collect { joins ->
+                    _state.update { state ->
+                        state.copy(joining = joins.map { JoiningItem(it.code, it.name, it.hostKey != null) })
+                    }
+                }
+            }
             observeConversations(localUserId = localUser.map { it.id }.distinctUntilChanged().first())
         }
     }
@@ -85,6 +92,10 @@ class ChatListViewModel @Inject constructor(
         viewModelScope.launch {
             messageRepository.createGroup(name.trim().ifBlank { fallbackName }, memberIds)?.let(onCreated)
         }
+    }
+
+    fun stopJoining(code: String) {
+        viewModelScope.launch { groupRepository.deleteJoin(code) }
     }
 
     fun delete(conversations: List<ConversationItem>) {
@@ -146,7 +157,7 @@ internal fun buildConversations(
             preview = message?.let {
                 val text = messagePreview(it.messageType, it.content)
                 if (isMine) text else names[it.senderId]?.let { name -> "${name.substringBefore(' ')}: $text" } ?: text
-            } ?: "${group.memberCount} members",
+            } ?: if (group.memberCount == 1) "Only you so far" else "${group.memberCount} members",
             time = message?.timestamp ?: 0L,
             unreadCount = unreadById[group.id] ?: 0,
             sentStatus = message?.takeIf { isMine }?.deliveryStatus

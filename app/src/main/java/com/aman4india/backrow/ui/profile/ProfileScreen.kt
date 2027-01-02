@@ -48,7 +48,7 @@ fun ProfileContent(state: ProfileState, actions: ProfileActions, onPictureSelect
                     .padding(top = 24.dp)
             ) {
                 Text(
-                    "Chat with people around you, no internet needed",
+                    "Chat with your class, no internet needed",
                     style = MaterialTheme.typography.headlineLarge,
                     color = colors.onField
                 )

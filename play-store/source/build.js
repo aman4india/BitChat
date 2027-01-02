@@ -22,9 +22,9 @@ function seats(cols, rows, talker, size, gap) {
 
 const shots = [
   ['1-home', "See who's around,<br>no internet needed", 'blue'],
-  ['2-group', 'Keep the study group<br>going when wifi drops', 'light'],
+  ['2-group', 'Keep the class chat<br>going when wifi drops', 'light'],
   ['3-waiting', 'Out of range? Your text<br>sends when it can', 'light'],
-  ['4-friend', 'Add a classmate<br>with one scan', 'blue'],
+  ['4-class', 'Join your class<br>with one code', 'blue'],
   ['5-status-open', 'Post a status that<br>disappears in 24 hours', 'light'],
   ['6-dark', 'Made for late-night<br>study sessions', 'dark'],
 ]

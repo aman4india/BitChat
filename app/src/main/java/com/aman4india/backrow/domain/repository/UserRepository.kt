@@ -24,7 +24,6 @@ interface UserRepository {
         endpointId: String,
         stableId: String?,
         name: String = "",
-        age: Int = 0,
         about: String = ""
     ): User?
     /** Keeps the key someone handed us in person. */
@@ -37,6 +36,12 @@ interface UserRepository {
 
     /** Adds someone who opened our link. False if we knew them already, or have another key for them. */
     suspend fun acceptFriend(id: String, name: String, key: String): Boolean
+
+    /** Remembers that we chose to write to this person, who may then recognise us nearby. */
+    suspend fun markContact(peerId: String)
+
+    /** Keys of the people who may recognise us nearby. */
+    suspend fun getKnownKeys(): List<String>
 
     /** True if this person, or whoever holds [key], was blocked. */
     suspend fun isBlocked(peerId: String, key: String? = null): Boolean

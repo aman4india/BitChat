@@ -22,7 +22,8 @@ import javax.inject.Singleton
 class StatusRepositoryImpl @Inject constructor(
     private val statusDao: StatusDao,
     private val userDao: UserDao,
-    private val p2pConnectionManager: P2pConnectionManager
+    private val p2pConnectionManager: P2pConnectionManager,
+    private val handshake: Handshake
 ) : StatusRepository {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -41,7 +42,8 @@ class StatusRepositoryImpl @Inject constructor(
         statusDao.insert(status)
         // Outlives the screen it was posted from.
         p2pConnectionManager.connectionState.value.connectedPeerIds.forEach { endpointId ->
-            if (userDao.getUserByEndpointId(endpointId)?.isBlocked == true) return@forEach
+            // Phones that don't know who we are can't tell whose status it is either.
+            if (userDao.getUserByEndpointId(endpointId)?.isBlocked == true || !handshake.isIntroduced(endpointId)) return@forEach
             scope.launch { p2pConnectionManager.sendMessage(endpointId, encode(status)) }
         }
     }

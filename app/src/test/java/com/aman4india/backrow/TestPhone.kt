@@ -10,6 +10,7 @@ import com.aman4india.backrow.data.local.BackRowDatabase
 import com.aman4india.backrow.data.media.MediaStorage
 import com.aman4india.backrow.data.nostr.IdentityStore
 import com.aman4india.backrow.data.repository.GroupRepositoryImpl
+import com.aman4india.backrow.data.repository.Handshake
 import com.aman4india.backrow.data.repository.MessageBridge
 import com.aman4india.backrow.data.repository.MessageRepositoryImpl
 import com.aman4india.backrow.data.repository.StatusRepositoryImpl
@@ -57,7 +58,7 @@ class TestPhone(
     val radio = FakeRadio(
         endpointId = "EP-$name",
         endpointName = DiscoveryProfileCodec.encode(
-            if (sharesProfile) DiscoveryProfile(name, 20, "", id) else DiscoveryProfile(DEFAULT_DISPLAY_NAME, null, null)
+            if (sharesProfile) DiscoveryProfile(name, "", id) else DiscoveryProfile(DEFAULT_DISPLAY_NAME, null)
         )
     )
     private val ownContext = object : ContextWrapper(context) {
@@ -67,18 +68,19 @@ class TestPhone(
     val relay = FakeRelay(internet ?: FakeInternet(), identity.keys.publicHex, isOnline = internet != null)
     val users = UserRepositoryImpl(db.userDao)
     val groups = GroupRepositoryImpl(db.groupDao)
-    val statuses = StatusRepositoryImpl(db.statusDao, db.userDao, radio)
+    private val handshake = Handshake(users, groups, identity, radio)
+    val statuses = StatusRepositoryImpl(db.statusDao, db.userDao, radio, handshake)
     val media = MediaStorage(context)
     val background = BackgroundSettings(ownContext)
     suspend fun carried() = db.carriedMessageDao.getAll()
     val messages = MessageRepositoryImpl(
         db.messageDao, radio, groups, users, statuses,
-        relay, MessageBridge(db.carriedMessageDao, db.seenRelayEventDao, db.messageDao, users, radio, identity), identity, media, BackRowNotificationManager(context)
+        relay, MessageBridge(db.carriedMessageDao, db.seenRelayEventDao, db.messageDao, users, radio, identity), identity, handshake, media, BackRowNotificationManager(context)
     )
 
     init {
         runBlocking {
-            users.saveLocalUser(User(id, null, name, 20, "", null, sharesProfile, true))
+            users.saveLocalUser(User(id, null, name, "", null, sharesProfile, true))
             messages.startSync(id)
             radio.events.subscriptionCount.first { it > 0 }
         }
@@ -108,7 +110,8 @@ class FakeRelay(private val internet: FakeInternet, override val publicKey: Stri
 
     override suspend fun run(onMessage: suspend (senderKey: String, body: String) -> Unit) {
         var next = 0
-        combine(state, internet.items) { state, items -> if (state.isOnline) items else emptyList() }.collect { items ->
+        // Reads the newest list, as the one handed over can be older than the state.
+        combine(state, internet.items) { state, _ -> if (state.isOnline) internet.items.value else emptyList() }.collect { items ->
             while (next < items.size) items[next++].let { if (it.to == publicKey) onMessage(it.from, it.body) }
         }
     }
@@ -178,18 +181,23 @@ class FakeRadio(val endpointId: String, private val endpointName: String) : P2pC
     override fun connect(endpointId: String) {
         val other = inRange[endpointId] ?: return
         if (endpointId in connectionState.value.connectedPeerIds) return
-        connected(other)
-        other.connected(this)
+        val token = UUID.randomUUID().toString()
+        // As with Nearby, nothing arrives on a link before both ends know about it.
+        synchronized(LINKING) {
+            connected(other, token, isIncoming = false)
+            other.connected(this, token, isIncoming = true)
+        }
     }
 
-    private fun connected(other: FakeRadio) {
+    private fun connected(other: FakeRadio, token: String, isIncoming: Boolean) {
         connectionState.update { it.copy(connectedPeerIds = it.connectedPeerIds + other.endpointId) }
-        events.tryEmit(P2pEvent.Connected(other.endpointId))
+        events.tryEmit(P2pEvent.Connected(other.endpointId, token, isIncoming))
     }
 
     override suspend fun sendMessage(endpointId: String, message: String): Result<Unit> = runCatching {
         check(endpointId in connectionState.value.connectedPeerIds)
         sent += message
+        synchronized(LINKING) {}
         if (losesMessages) return@runCatching
         inRange.getValue(endpointId).events.emit(P2pEvent.MessageReceived(this.endpointId, message))
     }
@@ -205,6 +213,10 @@ class FakeRadio(val endpointId: String, private val endpointName: String) : P2pC
         stops++
         for (other in inRange.values.toList()) part(other)
         connectionState.value = P2pConnectionState()
+    }
+
+    private companion object {
+        val LINKING = Any()
     }
 }
 

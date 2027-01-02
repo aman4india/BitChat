@@ -18,14 +18,14 @@ import org.junit.Test
 class ProtocolTest {
     @Test
     fun `endpoint names survive a round trip`() {
-        val profile = DiscoveryProfile("Priya", 24, "At the cafe", "0f8fad5b-d9cb-469f-a165-70867728950e")
+        val profile = DiscoveryProfile("Priya", "At the cafe", "0f8fad5b-d9cb-469f-a165-70867728950e")
         assertEquals(profile, DiscoveryProfileCodec.decode(DiscoveryProfileCodec.encode(profile)))
     }
 
     @Test
     fun `endpoint names stay inside Nearby's 131 byte limit`() {
         val encoded = DiscoveryProfileCodec.encode(
-            DiscoveryProfile("प्रिया ".repeat(20), 999, "नमस्ते 👋".repeat(20), "0f8fad5b-d9cb-469f-a165-70867728950e")
+            DiscoveryProfile("प्रिया ".repeat(20), "नमस्ते 👋".repeat(20), "0f8fad5b-d9cb-469f-a165-70867728950e")
         )
         assertTrue(encoded.toByteArray().size <= 131)
         val decoded = DiscoveryProfileCodec.decode(encoded)!!

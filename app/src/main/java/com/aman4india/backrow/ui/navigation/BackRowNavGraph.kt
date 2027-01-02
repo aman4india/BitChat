@@ -22,6 +22,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.aman4india.backrow.ui.chat.ChatScreen
+import com.aman4india.backrow.ui.classes.ClassInfoScreen
+import com.aman4india.backrow.ui.classes.ClassesScreen
 import com.aman4india.backrow.ui.chatlist.ChatListScreen
 import com.aman4india.backrow.ui.components.LocalScreenTransitionScope
 import com.aman4india.backrow.ui.components.LocalSharedTransitionScope
@@ -76,12 +78,28 @@ fun BackRowNavGraph(
                         onOpenGroupChat = { openConversation(Screen.GroupChat.createRoute(it)) },
                         onOpenUsers = { navController.navigate(Screen.UsersPresence.route) { launchSingleTop = true } },
                         onAddFriend = { navController.navigate(Screen.AddFriend.createRoute()) { launchSingleTop = true } },
+                        onOpenClasses = { navController.navigate(Screen.Classes.createRoute()) { launchSingleTop = true } },
                         onOpenSettings = { navController.navigate(Screen.Settings.route) { launchSingleTop = true } },
                         onOpenStatus = { navController.navigate(Screen.Status.route) { launchSingleTop = true } }
                     )
                 }
                 screen(Screen.Chat.route) { ChatScreen(onBack = back) }
-                screen(Screen.GroupChat.route) { GroupChatScreen(onBack = back) }
+                screen(Screen.GroupChat.route) { entry ->
+                    GroupChatScreen(
+                        onBack = back,
+                        onOpenClassInfo = {
+                            val groupId = entry.arguments?.getString("groupId").orEmpty()
+                            navController.navigate(Screen.ClassInfo.createRoute(groupId)) { launchSingleTop = true }
+                        }
+                    )
+                }
+                screen(Screen.ClassInfo.route) { ClassInfoScreen(onBack = back) }
+                screen(Screen.Classes.route) {
+                    ClassesScreen(
+                        onBack = back,
+                        onDone = { groupId -> if (groupId != null) openConversation(Screen.GroupChat.createRoute(groupId)) else back() }
+                    )
+                }
                 screen(Screen.Settings.route) { SettingsScreen(onBack = back) }
                 screen(Screen.UsersPresence.route) {
                     UsersPresenceScreen(

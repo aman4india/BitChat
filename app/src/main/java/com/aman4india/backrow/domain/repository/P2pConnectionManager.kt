@@ -23,7 +23,11 @@ data class P2pConnectionState(
 )
 
 sealed interface P2pEvent {
-    data class Connected(val endpointId: String) : P2pEvent
+    /**
+     * [token] is a secret that only the two ends of this link have, and [isIncoming] is true for exactly
+     * one of them.
+     */
+    data class Connected(val endpointId: String, val token: String?, val isIncoming: Boolean) : P2pEvent
     data class MessageReceived(val endpointId: String, val message: String) : P2pEvent
     data class FileReceived(val endpointId: String, val token: String, val fileUri: Uri) : P2pEvent
 }

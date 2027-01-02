@@ -164,9 +164,9 @@ class ConnectionKeeper @Inject constructor(
 
     private fun endpointName(user: User): String = DiscoveryProfileCodec.encode(
         if (user.shareProfileDuringDiscovery) {
-            DiscoveryProfile(name = user.name, age = user.age, about = user.about, userId = user.id)
+            DiscoveryProfile(name = user.name, about = user.about, userId = user.id)
         } else {
-            DiscoveryProfile(name = DEFAULT_DISPLAY_NAME, age = null, about = null)
+            DiscoveryProfile(name = DEFAULT_DISPLAY_NAME, about = null)
         }
     )
 

@@ -35,7 +35,6 @@ class ProfileViewModel @Inject constructor(
             userRepository.getLocalUser()?.let { user ->
                 _state.value = ProfileState(
                     name = user.name,
-                    age = user.age.takeIf { it > 0 }?.toString().orEmpty(),
                     about = user.about,
                     profilePictureUri = user.profilePictureUri,
                     shareProfileDuringDiscovery = user.shareProfileDuringDiscovery
@@ -45,10 +44,6 @@ class ProfileViewModel @Inject constructor(
     }
 
     fun onNameChange(name: String) = _state.update { it.copy(name = name.take(MAX_NAME_LENGTH)) }
-
-    fun onAgeChange(age: String) {
-        if (age.length <= 3 && age.all { it in '0'..'9' }) _state.update { it.copy(age = age) }
-    }
 
     fun onAboutChange(about: String) = _state.update { it.copy(about = about.take(MAX_ABOUT_LENGTH)) }
 
@@ -70,7 +65,6 @@ class ProfileViewModel @Inject constructor(
                 User(
                     id = userRepository.getLocalUser()?.id ?: UUID.randomUUID().toString(),
                     name = form.name.trim(),
-                    age = form.age.toIntOrNull() ?: 0,
                     about = form.about.trim(),
                     profilePictureUri = form.profilePictureUri,
                     shareProfileDuringDiscovery = form.shareProfileDuringDiscovery,

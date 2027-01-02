@@ -2,6 +2,7 @@ package com.aman4india.backrow.data.repository
 
 import com.aman4india.backrow.data.local.GroupDao
 import com.aman4india.backrow.domain.model.ChatGroup
+import com.aman4india.backrow.domain.model.ClassJoin
 import com.aman4india.backrow.domain.model.GroupMemberCrossRef
 import com.aman4india.backrow.domain.model.GroupPreview
 import com.aman4india.backrow.domain.repository.GroupRepository
@@ -31,6 +32,19 @@ class GroupRepositoryImpl @Inject constructor(
     override suspend fun saveGroup(group: ChatGroup, memberIds: List<String>) {
         groupDao.saveGroup(group, memberIds.distinct().map { GroupMemberCrossRef(group.id, it) })
     }
+
+    override suspend fun addMembers(groupId: String, memberIds: List<String>) =
+        groupDao.insertMembers(memberIds.map { GroupMemberCrossRef(groupId, it) })
+
+    override suspend fun getClasses(): List<ChatGroup> = groupDao.getClasses()
+
+    override fun observeJoins(): Flow<List<ClassJoin>> = groupDao.observeJoins()
+
+    override suspend fun getJoins(): List<ClassJoin> = groupDao.getJoins()
+
+    override suspend fun saveJoin(join: ClassJoin) = groupDao.insertJoin(join)
+
+    override suspend fun deleteJoin(code: String) = groupDao.deleteJoin(code)
 
     override suspend fun deleteGroup(groupId: String) = groupDao.deleteGroup(groupId)
 }

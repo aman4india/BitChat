@@ -4,7 +4,6 @@ import android.app.Application
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import com.aman4india.backrow.data.media.MediaStorage
-import com.aman4india.backrow.domain.model.DEFAULT_DISPLAY_NAME
 import com.aman4india.backrow.domain.model.DeliveryStatus
 import com.aman4india.backrow.domain.model.MessageType
 import kotlinx.coroutines.delay
@@ -55,20 +54,23 @@ class TwoPhonesTest {
     }
 
     @Test
-    fun `the first message to a private profile arrives in one conversation`() = runBlocking<Unit> {
+    fun `someone hidden is seen only by the stranger they write to`() = runBlocking<Unit> {
         val aman = phone("Aman")
+        val ravi = phone("Ravi")
         val hidden = phone("Priya", sharesProfile = false)
-        meet(aman, hidden)
-        assertEquals(hidden.radio.endpointId, aman.users.getPeers().first().single().id)
+        aman.radio.meet(hidden.radio)
+        ravi.radio.meet(hidden.radio)
+        eventually("Priya sees both") { hidden.knows(aman)?.relayKey != null && hidden.knows(ravi)?.relayKey != null }
+        delay(300)
+        assertTrue(aman.users.getPeers().first().isEmpty())
+        assertTrue(hidden.radio.sent.none { "Priya" in it || hidden.id in it || hidden.relay.publicKey in it })
 
-        // The chat was opened while only the endpoint id was known.
-        aman.messages.sendDirect(hidden.radio.endpointId, "Who's this?", MessageType.TEXT)
-        assertEquals("Who's this?", eventually("arrival") { hidden.chatWith(aman) }.single().content)
-        eventually("conversation moved") { aman.chatWith(hidden) }
-        val peer = aman.users.getPeers().first().single()
-        assertEquals(hidden.id, peer.id)
-        assertEquals(DEFAULT_DISPLAY_NAME, peer.name)
-        assertEquals(hidden.id, aman.users.observePeer(hidden.radio.endpointId).first()?.id)
+        hidden.messages.sendDirect(aman.id, "Is this seat free?", MessageType.TEXT)
+        assertEquals("Is this seat free?", eventually("arrival") { aman.chatWith(hidden) }.single().content)
+        assertEquals("Priya", eventually("name") { aman.knows(hidden) }.name)
+        aman.messages.sendDirect(hidden.id, "Yes", MessageType.TEXT)
+        eventually("answer") { hidden.chatWith(aman).size == 2 }
+        assertTrue(ravi.users.getPeers().first().isEmpty())
     }
 
     @Test

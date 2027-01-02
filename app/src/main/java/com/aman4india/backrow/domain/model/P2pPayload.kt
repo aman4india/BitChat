@@ -16,7 +16,13 @@ enum class P2pPayloadKind {
     FRIEND_REQUEST,
     FRIEND_ACCEPT,
     /** A sealed message for someone else, to be passed on. */
-    BRIDGE
+    BRIDGE,
+    /** Shows which secrets we have to whoever has them too. See Handshake. Says nothing to anyone else. */
+    PROOF,
+    /** Asks a member to let us into a class, or tells the members that we are in. */
+    CLASS_JOIN,
+    /** Tells a member who still counts us in that we have left. */
+    CLASS_LEAVE
 }
 
 data class P2pPayloadEnvelope(
@@ -27,11 +33,15 @@ data class P2pPayloadEnvelope(
     val groupId: String? = null,
     val content: String? = null,
     val displayName: String? = null,
-    val age: Int? = null,
     val about: String? = null,
     val groupName: String? = null,
     /** Everyone in the group, so that a receiver can build a group it has not seen before. */
     val memberIds: List<String> = emptyList(),
+    val createdBy: String? = null,
+    /** The code of the class. Only ever sent to members, sealed or over a link they have proven. */
+    val classCode: String? = null,
+    /** Shows that the sender has the code. See ClassCode.proof. */
+    val classProof: String? = null,
     /** How to reach group members the receiver may never have met. */
     val introductions: List<Introduction> = emptyList(),
     /** The sender's public key for messages over the internet. */
@@ -61,13 +71,15 @@ object P2pPayloadCodec {
             .put("groupId", payload.groupId)
             .put("content", payload.content)
             .put("displayName", payload.displayName)
-            .put("age", payload.age)
             .put("about", payload.about)
             .put("groupName", payload.groupName)
             .put("memberIds", JSONArray(payload.memberIds))
             .put("introductions", JSONArray(payload.introductions.map {
                 JSONObject().put("id", it.id).put("name", it.name).put("relayKey", it.relayKey)
             }))
+            .put("createdBy", payload.createdBy)
+            .put("classCode", payload.classCode)
+            .put("classProof", payload.classProof)
             .put("relayKey", payload.relayKey)
             .put("invite", payload.invite)
             .put("hops", payload.hops)
@@ -91,11 +103,13 @@ object P2pPayloadCodec {
                 groupId = json.optNullableString("groupId"),
                 content = json.optNullableString("content"),
                 displayName = json.optNullableString("displayName"),
-                age = if (json.isNull("age")) null else json.optInt("age"),
                 about = json.optNullableString("about"),
                 groupName = json.optNullableString("groupName"),
                 memberIds = json.optJSONArray("memberIds").toStringList(),
                 introductions = json.optJSONArray("introductions").toIntroductions(),
+                createdBy = json.optNullableString("createdBy"),
+                classCode = json.optNullableString("classCode"),
+                classProof = json.optNullableString("classProof"),
                 relayKey = json.optNullableString("relayKey"),
                 invite = json.optNullableString("invite"),
                 hops = json.optInt("hops"),

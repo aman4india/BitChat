@@ -2,6 +2,7 @@ package com.aman4india.backrow.data.repository
 
 import android.content.Context
 import com.aman4india.backrow.core.logging.P2pTraceLogger
+import com.aman4india.backrow.data.nostr.toHex
 import com.aman4india.backrow.core.permissions.NearbyPermissions
 import com.aman4india.backrow.domain.repository.P2pConnectionManager
 import com.aman4india.backrow.domain.repository.P2pConnectionState
@@ -51,6 +52,9 @@ class NearbyP2pConnectionManager @Inject constructor(
     // Nearby calls back on the main thread while messages are sent from background threads.
     private val outgoing = ConcurrentHashMap<Long, OutgoingPayload>()
     private val incomingFiles = ConcurrentHashMap<Long, Payload>()
+
+    /** How each link was set up, from the moment it is offered until it is accepted. */
+    private val offeredLinks = ConcurrentHashMap<String, ConnectionInfo>()
 
     private val _connectionState = MutableStateFlow(P2pConnectionState())
     override val connectionState: StateFlow<P2pConnectionState> = _connectionState.asStateFlow()
@@ -186,6 +190,7 @@ class NearbyP2pConnectionManager @Inject constructor(
     private val connectionLifecycleCallback = object : ConnectionLifecycleCallback() {
         override fun onConnectionInitiated(endpointId: String, connectionInfo: ConnectionInfo) {
             val client = clientOrReport("accept_connection") ?: return
+            offeredLinks[endpointId] = connectionInfo
             _connectionState.update { it.copy(connectingPeerIds = it.connectingPeerIds + endpointId) }
             runCatching {
                 client.acceptConnection(endpointId, payloadCallback).addOnFailureListener { error ->
@@ -196,9 +201,11 @@ class NearbyP2pConnectionManager @Inject constructor(
         }
 
         override fun onConnectionResult(endpointId: String, resolution: ConnectionResolution) {
+            val link = offeredLinks.remove(endpointId)
             if (resolution.status.isSuccess) {
                 markConnected(endpointId)
-                _events.tryEmit(P2pEvent.Connected(endpointId))
+                val token = link?.rawAuthenticationToken?.takeIf { it.isNotEmpty() }?.toHex()
+                _events.tryEmit(P2pEvent.Connected(endpointId, token, link?.isIncomingConnection == true))
             } else {
                 P2pTraceLogger.warn("connection_rejected", "endpointId=$endpointId status=${resolution.status}")
                 _connectionState.update { it.copy(connectingPeerIds = it.connectingPeerIds - endpointId) }

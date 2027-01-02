@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GroupAdd
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -34,10 +35,12 @@ import com.aman4india.backrow.ui.conversation.ConversationScreen
 @Composable
 fun GroupChatScreen(
     onBack: () -> Unit,
+    onOpenClassInfo: () -> Unit,
     viewModel: GroupChatViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val members by viewModel.members.collectAsStateWithLifecycle()
+    val isClass by viewModel.isClass.collectAsStateWithLifecycle()
     var membersOpen by rememberSaveable { mutableStateOf(false) }
     val actions = remember(viewModel, onBack) {
         ConversationActions(
@@ -53,8 +56,14 @@ fun GroupChatScreen(
     }
 
     ConversationScreen(state, viewModel.notices, actions) {
-        IconButton(onClick = { membersOpen = true }, enabled = state.isReady) {
-            Icon(Icons.Rounded.GroupAdd, contentDescription = "Manage members")
+        if (isClass) {
+            IconButton(onClick = onOpenClassInfo) {
+                Icon(Icons.Rounded.QrCode2, contentDescription = "Class code and members")
+            }
+        } else {
+            IconButton(onClick = { membersOpen = true }, enabled = state.isReady) {
+                Icon(Icons.Rounded.GroupAdd, contentDescription = "Manage members")
+            }
         }
     }
 

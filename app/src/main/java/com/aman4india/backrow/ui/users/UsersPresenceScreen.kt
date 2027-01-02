@@ -72,7 +72,7 @@ fun UsersPresenceContent(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    "No one here yet. People show up once their phone comes into range, or when you add them with the button above.",
+                    "No one here yet. Classmates show up once you join a class, and friends when you add them with the button above.",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -91,7 +91,7 @@ fun UsersPresenceContent(
             val (added, introduced) = others.partition { it.isFriend }
             section("Added by code or link", added, onOpenChat)
             section("Met before", met, onOpenChat)
-            section("From your groups", introduced, onOpenChat)
+            section("From your classes and groups", introduced, onOpenChat)
             blockedSection(state.blocked, onUnblock)
         }
     }

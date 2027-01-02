@@ -23,7 +23,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -48,6 +51,10 @@ class GroupChatViewModel @Inject constructor(
 
     private val _members = MutableStateFlow<List<GroupMemberItem>>(emptyList())
     val members: StateFlow<List<GroupMemberItem>> = _members.asStateFlow()
+
+    /** People join a class by code, so its members aren't picked from a list. */
+    val isClass: StateFlow<Boolean> = groupRepository.observeGroup(groupId).map { it?.classCode != null }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     private val _notices = Channel<String>(Channel.BUFFERED)
     val notices: Flow<String> = _notices.receiveAsFlow()
@@ -89,6 +96,7 @@ class GroupChatViewModel @Inject constructor(
                         inRange > 0 -> "${ids.size} members, $inRange in range"
                         hasKeys && internet.isOnline -> "${ids.size} members, over the internet"
                         hasKeys && connection.connectedPeerIds.isNotEmpty() -> "${ids.size} members, through people nearby"
+                        ids.size == 1 -> "Only you so far. Share the class code."
                         else -> "${ids.size} members, no one in range"
                     },
                     canUseInternet = hasKeys && internet.isEnabled,

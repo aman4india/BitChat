@@ -75,7 +75,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun extractRouteFromIntent(intent: Intent?): String? {
-        if (intent?.action == Intent.ACTION_VIEW) return intent.dataString?.let(Screen.AddFriend::createRoute)
+        if (intent?.action == Intent.ACTION_VIEW) {
+            val link = intent.dataString ?: return null
+            return if (intent.data?.host == "class") Screen.Classes.createRoute(link) else Screen.AddFriend.createRoute(link)
+        }
         val routeType = intent?.getStringExtra(BackRowNotificationManager.EXTRA_CHAT_TYPE) ?: return null
         return when (routeType) {
             BackRowNotificationManager.CHAT_TYPE_DIRECT -> {

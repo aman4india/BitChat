@@ -15,6 +15,12 @@ sealed class Screen(val route: String) {
     object AddFriend : Screen("add_friend?link={link}") {
         fun createRoute(link: String = "") = "add_friend?link=${Uri.encode(link)}"
     }
+    object Classes : Screen("classes?link={link}") {
+        fun createRoute(link: String = "") = "classes?link=${Uri.encode(link)}"
+    }
+    object ClassInfo : Screen("class_info/{groupId}") {
+        fun createRoute(groupId: String) = "class_info/${Uri.encode(groupId)}"
+    }
     object Settings : Screen("settings")
     object Status : Screen("status")
 }

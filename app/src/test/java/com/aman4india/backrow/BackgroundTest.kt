@@ -134,7 +134,7 @@ class BackgroundServiceTest {
     /** Written before the app opens its database, as if the profile was made earlier. */
     private suspend fun createProfile() {
         val db = Room.databaseBuilder(app, BackRowDatabase::class.java, "backrow.db").build()
-        db.userDao.upsertUser(User("me", null, "Aman", 20, "", null, true, true))
+        db.userDao.upsertUser(User("me", null, "Aman", "", null, true, true))
         db.close()
     }
 

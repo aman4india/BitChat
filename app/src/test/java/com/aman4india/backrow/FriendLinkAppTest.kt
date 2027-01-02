@@ -6,13 +6,19 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import com.aman4india.backrow.data.nostr.KeyPair
+import com.aman4india.backrow.domain.model.ClassLink
 import com.aman4india.backrow.domain.model.FriendLink
 import org.junit.Rule
 import org.junit.Test
@@ -57,6 +63,39 @@ class FriendLinkAppTest {
             compose.onNodeWithText("Add friend").performClick()
             waitFor("Priya")
             waitFor("Waiting for their phone")
+        }
+    }
+
+    @Test
+    fun `a class link leads to waiting for a classmate, and a class can be started`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        app.getSharedPreferences("identity", Context.MODE_PRIVATE).edit().putBoolean("internet_enabled", false).commit()
+        val link = ClassLink("K7M2QXPD4", "BSc Physics", "0b9c1a52-6a35-4c0e-9a5c-0d5f1f9e2b11", KeyPair.generate().publicHex)
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link.toString()), app, MainActivity::class.java)
+        compose.mainClock.autoAdvance = false
+        ActivityScenario.launch<MainActivity>(intent).use {
+            waitFor("Name")
+            compose.onNodeWithText("Name").performTextInput("Aman")
+            compose.mainClock.advanceTimeBy(300)
+            compose.onNodeWithText("Create profile").performScrollTo().performClick()
+            waitFor("Join BSc Physics?")
+            compose.onAllNodesWithText("Join class").onLast().performClick()
+            waitFor("Joining BSc Physics")
+            // Touches are ignored while the screens are still changing places.
+            compose.mainClock.advanceTimeBy(1_000)
+
+            compose.onNodeWithContentDescription("New").performClick()
+            waitFor("Join or start a class")
+            compose.onNodeWithText("Join or start a class").performSemanticsAction(SemanticsActions.OnClick)
+            waitFor("Class name")
+            compose.onNodeWithText("Class name").performScrollTo().performTextInput("DBMS lab")
+            compose.mainClock.advanceTimeBy(300)
+            compose.onNodeWithText("Start class").performScrollTo().performClick()
+            waitFor("Only you so far. Share the class code.")
+            compose.onNodeWithContentDescription("Class code and members").performClick()
+            waitFor("Send class link")
+            compose.mainClock.advanceTimeBy(1_000)
+            compose.onNodeWithText("DBMS lab").assertIsDisplayed()
         }
     }
 }

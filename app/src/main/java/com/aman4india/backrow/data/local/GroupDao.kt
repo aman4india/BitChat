@@ -6,6 +6,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import com.aman4india.backrow.domain.model.ChatGroup
+import com.aman4india.backrow.domain.model.ClassJoin
 import com.aman4india.backrow.domain.model.GroupMemberCrossRef
 import com.aman4india.backrow.domain.model.GroupPreview
 import kotlinx.coroutines.flow.Flow
@@ -35,6 +36,21 @@ interface GroupDao {
 
     @Query("SELECT * FROM chat_groups WHERE id = :groupId")
     suspend fun getGroup(groupId: String): ChatGroup?
+
+    @Query("SELECT * FROM chat_groups WHERE classCode IS NOT NULL")
+    suspend fun getClasses(): List<ChatGroup>
+
+    @Query("SELECT * FROM class_joins ORDER BY createdAt DESC")
+    fun observeJoins(): Flow<List<ClassJoin>>
+
+    @Query("SELECT * FROM class_joins")
+    suspend fun getJoins(): List<ClassJoin>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertJoin(join: ClassJoin)
+
+    @Query("DELETE FROM class_joins WHERE code = :code")
+    suspend fun deleteJoin(code: String)
 
     @Query("SELECT userId FROM group_members WHERE groupId = :groupId")
     fun observeGroupMemberIds(groupId: String): Flow<List<String>>

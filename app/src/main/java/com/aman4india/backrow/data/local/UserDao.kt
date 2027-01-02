@@ -40,6 +40,23 @@ interface UserDao {
     @Query("UPDATE users SET pendingInvite = NULL WHERE id = :userId AND relayKey = :key AND pendingInvite IS NOT NULL")
     suspend fun confirmFriend(userId: String, key: String)
 
+    @Query("UPDATE users SET isContact = 1 WHERE id = :userId AND isLocalUser = 0")
+    suspend fun markContact(userId: String)
+
+    /** Keys of contacts and of everyone we share a group with. */
+    @Query(
+        """
+        SELECT DISTINCT relayKey FROM users WHERE relayKey IS NOT NULL AND isLocalUser = 0 AND isBlocked = 0 AND (
+            isContact = 1 OR id IN (
+                SELECT other.userId FROM group_members other
+                JOIN group_members me ON me.groupId = other.groupId
+                JOIN users u ON u.id = me.userId AND u.isLocalUser = 1
+            )
+        )
+        """
+    )
+    suspend fun getKnownKeys(): List<String>
+
     /** Also true for a blocked person's key under another id. */
     @Query("SELECT EXISTS(SELECT 1 FROM users WHERE isBlocked = 1 AND (id = :userId OR relayKey = :key))")
     suspend fun isBlocked(userId: String, key: String?): Boolean

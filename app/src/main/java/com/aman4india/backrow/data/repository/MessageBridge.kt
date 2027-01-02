@@ -43,8 +43,8 @@ class MessageBridge @Inject constructor(
     /** What each link has already been given, or gave us. */
     private val handedOver: MutableSet<Handover> = ConcurrentHashMap.newKeySet()
 
-    suspend fun run(localUserId: String) {
-        for (request in requests) runCatching { passOn(localUserId) }.onFailure {
+    suspend fun run() {
+        for (request in requests) runCatching { passOn() }.onFailure {
             if (it is kotlinx.coroutines.CancellationException) throw it
         }
     }
@@ -97,28 +97,28 @@ class MessageBridge @Inject constructor(
         }
     }
 
-    private suspend fun passOn(localUserId: String) {
+    private suspend fun passOn() {
         carriedDao.deleteFinished(System.currentTimeMillis())
         val messages = carriedDao.getAll()
         if (messages.isEmpty()) return
         val peers = userRepository.getPeers().first()
         for (message in messages) {
             val connected = p2pConnectionManager.connectionState.value.connectedPeerIds
-            val neighbours = peers.filter { it.endpointId in connected && it.relayKey != null }
-            val recipient = neighbours.filter { it.relayKey == message.recipientKey }
+            val recipient = peers.filter { it.endpointId in connected && it.relayKey == message.recipientKey }.mapNotNull { it.endpointId }
             val receivers = when {
                 // Our own chat messages go to a connected recipient directly, not through here.
                 recipient.isNotEmpty() -> if (message.messageId == null) recipient else emptyList()
-                message.hops < MAX_CARRIERS -> neighbours
+                // Also phones that haven't said who they are. One of them may be the recipient.
+                message.hops < MAX_CARRIERS -> connected
                 else -> emptyList()
             }
             for (receiver in receivers) {
-                val handover = Handover(receiver.endpointId ?: continue, message.eventId)
+                val handover = Handover(receiver, message.eventId)
                 if (!handedOver.add(handover)) continue
                 val payload = P2pPayloadEnvelope(
                     kind = P2pPayloadKind.BRIDGE,
                     messageId = message.eventId,
-                    senderId = localUserId,
+                    senderId = "",
                     content = message.event,
                     hops = message.hops,
                     expiresAt = message.expiresAt

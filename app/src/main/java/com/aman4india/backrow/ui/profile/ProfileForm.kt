@@ -36,7 +36,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.aman4india.backrow.ui.components.Avatar
@@ -55,7 +54,7 @@ fun ProfileHeader(
     val colors = MaterialTheme.backRow
     val picker = rememberLauncherForActivityResult(PickVisualMedia()) { it?.let(onPictureSelected) }
     // The signal starts once there is a name to send.
-    val pulse = scanPulse(state.name.isNotBlank() && state.shareProfileDuringDiscovery)
+    val pulse = scanPulse(state.name.isNotBlank())
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
@@ -113,15 +112,6 @@ fun ProfileFields(
             modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(
-            value = state.age,
-            onValueChange = actions.onAgeChange,
-            label = { Text("Age (optional)") },
-            singleLine = true,
-            shape = shape,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.fillMaxWidth()
-        )
-        OutlinedTextField(
             value = state.about,
             onValueChange = actions.onAboutChange,
             label = { Text("About (optional)") },
@@ -144,12 +134,12 @@ fun ProfileFields(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) {
-                Text("Show my profile to people nearby", style = MaterialTheme.typography.titleMedium)
+                Text("Show me to everyone nearby", style = MaterialTheme.typography.titleMedium)
                 Text(
                     if (state.shareProfileDuringDiscovery) {
-                        "People in range see your name, age and about."
+                        "Anyone in range with BackRow sees your name and about."
                     } else {
-                        "People in range see \"BackRow User\" instead of your name."
+                        "Only classmates, friends and people you write to see you."
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -175,7 +165,6 @@ fun ProfileFields(
 
 data class ProfileActions(
     val onNameChange: (String) -> Unit = {},
-    val onAgeChange: (String) -> Unit = {},
     val onAboutChange: (String) -> Unit = {},
     val onShareChange: (Boolean) -> Unit = {},
     val onSave: () -> Unit = {}
@@ -183,7 +172,6 @@ data class ProfileActions(
 
 fun ProfileViewModel.actions() = ProfileActions(
     onNameChange = ::onNameChange,
-    onAgeChange = ::onAgeChange,
     onAboutChange = ::onAboutChange,
     onShareChange = ::onDiscoveryPrivacyChange,
     onSave = ::saveProfile

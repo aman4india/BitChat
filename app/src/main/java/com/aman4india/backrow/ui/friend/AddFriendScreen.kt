@@ -1,27 +1,20 @@
 package com.aman4india.backrow.ui.friend
 
-import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -36,23 +29,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aman4india.backrow.ui.components.FieldTopBar
 import com.aman4india.backrow.ui.components.Question
-import com.aman4india.backrow.ui.theme.Ink
 import com.aman4india.backrow.ui.theme.backRow
 import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
 
 class AddFriendActions(
     val onScan: () -> Unit = {},
@@ -85,13 +71,7 @@ fun AddFriendScreen(
         onBack = onBack,
         actions = AddFriendActions(
             onScan = {
-                scanner.launch(
-                    ScanOptions()
-                        .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                        .setPrompt("Point the camera at your friend's BackRow code")
-                        .setBeepEnabled(false)
-                        .setCaptureActivity(ScanActivity::class.java)
-                )
+                scanner.launch(scanOptions("Point the camera at your friend's BackRow code"))
             },
             onShare = { context.shareLink(state.myLink) },
             onPaste = { viewModel.onPasted(context.clipboardText()) },
@@ -126,7 +106,14 @@ fun AddFriendContent(
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
         ) {
-            MyCode(state)
+            CodePanel(state.myLink, "Your friend code") {
+                Text(
+                    state.name,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.backRow.onField,
+                    textAlign = TextAlign.Center
+                )
+            }
             Column(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
@@ -190,46 +177,7 @@ fun AddFriendContent(
     }
 }
 
-@Composable
-private fun MyCode(state: AddFriendState) {
-    val colors = MaterialTheme.backRow
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(colors.field, RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
-            .padding(start = 40.dp, end = 40.dp, top = 12.dp, bottom = 28.dp)
-    ) {
-        Box(
-            Modifier
-                .widthIn(max = 280.dp)
-                .aspectRatio(1f)
-                .background(Color.White, RoundedCornerShape(24.dp))
-                .padding(22.dp)
-                .semantics { contentDescription = "Your friend code" }
-        ) {
-            if (state.myLink.isNotEmpty()) QrCode(state.myLink, Modifier.fillMaxSize(), Ink)
-        }
-        Text(state.name, style = MaterialTheme.typography.titleLarge, color = colors.onField, textAlign = TextAlign.Center)
-    }
-}
-
-@Composable
-private fun ButtonLabel(icon: ImageVector, text: String) {
-    Icon(icon, contentDescription = null, modifier = Modifier.padding(end = 10.dp))
-    Text(text, style = MaterialTheme.typography.labelLarge)
-}
-
-private fun Context.shareLink(link: String) {
-    val message = "Add me on BackRow: $link\n\n" +
+private fun Context.shareLink(link: String) = shareText(
+    "Add me on BackRow: $link\n\n" +
         "If tapping the link does nothing, copy this message. Then in BackRow open People, Add a friend, Paste a friend's link."
-    startActivity(
-        Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message), null)
-    )
-}
-
-private fun Context.clipboardText(): String {
-    val clip = getSystemService(ClipboardManager::class.java).primaryClip
-    return clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
-}
+)

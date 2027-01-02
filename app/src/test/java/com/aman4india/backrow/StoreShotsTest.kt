@@ -11,10 +11,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import com.aman4india.backrow.domain.model.DeliveryStatus
-import com.aman4india.backrow.domain.model.FriendLink
+import com.aman4india.backrow.domain.model.ClassLink
 import com.aman4india.backrow.domain.model.MessageType
 import com.aman4india.backrow.domain.model.Status
 import com.aman4india.backrow.ui.chatlist.ChatListContent
+import com.aman4india.backrow.ui.classes.ClassInfoContent
+import com.aman4india.backrow.ui.classes.ClassInfoState
+import com.aman4india.backrow.ui.classes.ClassMember
 import com.aman4india.backrow.ui.chatlist.ChatListState
 import com.aman4india.backrow.ui.chatlist.ConversationItem
 import com.aman4india.backrow.ui.chatlist.PersonItem
@@ -23,9 +26,6 @@ import com.aman4india.backrow.ui.conversation.ConversationScreen
 import com.aman4india.backrow.ui.conversation.ConversationState
 import com.aman4india.backrow.ui.conversation.LinkState
 import com.aman4india.backrow.ui.conversation.MessageItem
-import com.aman4india.backrow.ui.friend.AddFriendActions
-import com.aman4india.backrow.ui.friend.AddFriendContent
-import com.aman4india.backrow.ui.friend.AddFriendState
 import com.aman4india.backrow.ui.status.StatusContent
 import com.aman4india.backrow.ui.status.StatusState
 import com.aman4india.backrow.ui.status.StatusThread
@@ -82,7 +82,7 @@ class StoreShotsTest {
             PersonItem("p5", "Divya Rao", "", isInRange = true, isConnected = false)
         ),
         conversations = listOf(
-            ConversationItem("g1", "DBMS study group", true, "Ravi: Normal forms are on page 42", now - 60_000, 3, true, true),
+            ConversationItem("g1", "BSc CS, 2nd year", true, "Ravi: Normal forms are on page 42", now - 60_000, 3, true, true),
             ConversationItem("p1", "Priya Sharma", false, "Saved you a seat in the back row", now - 240_000, 1, true, true),
             ConversationItem("p2", "Ravi Kumar", false, "Lab moved to room 204", now - 1_500_000, 0, true, true, DeliveryStatus.READ),
             ConversationItem("g2", "Tech fest crew", true, "Meera: Posters are up in block C", now - 5_400_000),
@@ -97,7 +97,7 @@ class StoreShotsTest {
     fun home() { show { ChatListContent(home) }; shot("1-home") }
     @Test
     fun group() {
-        show { ConversationScreen(ConversationState(id = "g1", title = "DBMS study group", subtitle = "5 members, 4 connected",
+        show { ConversationScreen(ConversationState(id = "g1", title = "BSc CS, 2nd year", subtitle = "6 members, 4 connected",
             link = LinkState.CONNECTED, isReady = true, isGroup = true, messages = listOf(
                 m("1", "Priya Sharma", "Is the campus wifi down again?", 14),
                 m("2", null, "Whole block. This still works though", 13),
@@ -122,10 +122,12 @@ class StoreShotsTest {
         shot("3-waiting")
     }
     @Test
-    fun friend() {
-        val link = FriendLink("a".repeat(36), "Ananya Das", "b".repeat(64), "c".repeat(32)).toString()
-        show { AddFriendContent(AddFriendState("Ananya Das", link), AddFriendActions()) }
-        shot("4-friend")
+    fun classCode() {
+        val name = "BSc CS, 2nd year"
+        val members = listOf("Ananya Das", "Divya Rao", "Kabir Singh", "Meera Iyer", "Priya Sharma", "Ravi Kumar")
+            .mapIndexed { i, member -> ClassMember("p$i", member, if (i == 0) "You" else "") }
+        show { ClassInfoContent(ClassInfoState(name, "K7M 2QX PD4", ClassLink("K7M2QXPD4", name, "a".repeat(36), "b".repeat(64)).toString(), members)) }
+        shot("4-class")
     }
     @Test
     fun status() {
