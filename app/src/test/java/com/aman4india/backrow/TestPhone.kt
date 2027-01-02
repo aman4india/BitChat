@@ -40,6 +40,9 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /**
  * A whole BackRow install, minus the screens, with [FakeRadio] standing in for Nearby and [FakeInternet]
@@ -52,7 +55,11 @@ class TestPhone(
     internet: FakeInternet? = null
 ) {
     private val context: Context = ApplicationProvider.getApplicationContext()
-    private val db: BackRowDatabase = restartOf?.db ?: Room.inMemoryDatabaseBuilder(context, BackRowDatabase::class.java).build()
+    /** Its own, because Room otherwise shares four threads between all phones of all tests. */
+    private val dbThreads: ThreadPoolExecutor = restartOf?.dbThreads ?: ThreadPoolExecutor(4, 4, 1, TimeUnit.SECONDS, LinkedBlockingQueue())
+        .apply { allowCoreThreadTimeOut(true) }
+    private val db: BackRowDatabase = restartOf?.db ?: Room.inMemoryDatabaseBuilder(context, BackRowDatabase::class.java)
+        .setQueryExecutor(dbThreads).build()
 
     val id: String = restartOf?.id ?: "$name-${UUID.randomUUID()}".take(36)
     val radio = FakeRadio(
@@ -91,7 +98,26 @@ class TestPhone(
     suspend fun chatWith(other: TestPhone): List<ChatMessage> = messages.getDirectMessages(id, other.id).first()
     suspend fun groupChat(groupId: String): List<ChatMessage> = messages.getGroupMessages(groupId).first()
     suspend fun knows(other: TestPhone): User? = users.getPeers().first().find { it.id == other.id }
-    fun close() = db.close()
+
+    /** Closing during a transaction never frees its connection, and queries waiting for it would hang forever. */
+    fun close() {
+        messages.stopSync()
+        relay.goOnline(false)
+        radio.stopAll()
+        awaitIdleDb()
+        db.close()
+        check(awaitIdleDb()) { "$name left a database thread stuck" }
+    }
+
+    private fun awaitIdleDb(): Boolean {
+        var idleChecks = 0
+        repeat(500) {
+            idleChecks = if (dbThreads.activeCount == 0 && dbThreads.queue.isEmpty()) idleChecks + 1 else 0
+            if (idleChecks == 5) return true
+            Thread.sleep(10)
+        }
+        return false
+    }
 }
 
 /** Keeps everything it was given, like relays do, so phones can fetch it whenever they come online. */

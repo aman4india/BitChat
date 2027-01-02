@@ -534,8 +534,8 @@ class MessageRepositoryImpl @Inject constructor(
             return
         }
         if (payload.kind == P2pPayloadKind.BRIDGE) {
-            bridge.accept(event.endpointId, payload) { senderKey, body ->
-                handleRemote(localUserId, senderKey, body, TransportType.BRIDGE)
+            bridge.accept(event.endpointId, payload) { senderKey, body, isDirect ->
+                handleRemote(localUserId, senderKey, body, TransportType.BRIDGE, isDirect)
             }
             return
         }
@@ -604,7 +604,8 @@ class MessageRepositoryImpl @Inject constructor(
         localUserId: String,
         senderKey: String,
         body: String,
-        transport: TransportType
+        transport: TransportType,
+        isDirect: Boolean = false
     ) {
         val payload = P2pPayloadCodec.decode(body) ?: return
         if (payload.kind !in FROM_BLOCKED && userRepository.isBlocked(payload.senderId, senderKey)) return
@@ -644,7 +645,7 @@ class MessageRepositoryImpl @Inject constructor(
             P2pPayloadKind.FRIEND_ACCEPT -> Unit
             P2pPayloadKind.DIRECT_MESSAGE, P2pPayloadKind.GROUP_MESSAGE ->
                 if (payload.messageType == MessageType.TEXT) {
-                    acceptMessage(localUserId, payload, payload.content.orEmpty(), transport)
+                    acceptMessage(localUserId, payload, payload.content.orEmpty(), transport, isDirect)
                 }
             P2pPayloadKind.DELIVERY_ACK -> handleReceipt(localUserId, payload, DeliveryStatus.DELIVERED)
             P2pPayloadKind.READ_ACK -> handleReceipt(localUserId, payload, DeliveryStatus.READ)
@@ -678,7 +679,8 @@ class MessageRepositoryImpl @Inject constructor(
         localUserId: String,
         payload: P2pPayloadEnvelope,
         content: String,
-        transport: TransportType = TransportType.P2P
+        transport: TransportType = TransportType.P2P,
+        isDirect: Boolean = false
     ) {
         val groupId = payload.groupId
         if (groupId == null) {
@@ -698,7 +700,7 @@ class MessageRepositoryImpl @Inject constructor(
                 timestamp = payload.timestamp,
                 messageType = payload.messageType,
                 deliveryStatus = DeliveryStatus.DELIVERED,
-                transportType = transport,
+                transportType = if (isDirect) TransportType.P2P else transport,
                 isGroupMessage = groupId != null,
                 groupId = groupId
             )

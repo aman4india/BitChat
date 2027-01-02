@@ -68,11 +68,14 @@ class MessageBridge @Inject constructor(
         wake()
     }
 
-    /** Takes a message from a neighbour. [onMessage] is called if it turns out to be for us. */
+    /**
+     * Takes a message from a neighbour. [onMessage] is called if it turns out to be for us. Its isDirect is
+     * true if the neighbour wrote it and didn't know yet that this link leads to us.
+     */
     suspend fun accept(
         endpointId: String,
         payload: P2pPayloadEnvelope,
-        onMessage: suspend (senderKey: String, body: String) -> Unit
+        onMessage: suspend (senderKey: String, body: String, isDirect: Boolean) -> Unit
     ) {
         val text = payload.content?.takeIf { it.length <= MAX_EVENT_CHARS } ?: return
         val now = System.currentTimeMillis()
@@ -87,7 +90,7 @@ class MessageBridge @Inject constructor(
 
         if (recipientKey == identity.keys.publicHex) {
             if (seenEvents.contains(event.id)) return
-            GiftWrap.open(event, identity.keys)?.let { onMessage(it.senderKey, it.content) }
+            GiftWrap.open(event, identity.keys)?.let { onMessage(it.senderKey, it.content, payload.hops == 0) }
             seenEvents.insert(SeenRelayEvent(event.id, now))
         } else if (hops <= MAX_CARRIERS && isPublicKey(recipientKey)) {
             val message = CarriedMessage(event.id, recipientKey, event.toJson().toString(), hops, expiresAt, now)
