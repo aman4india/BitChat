@@ -14,3 +14,7 @@
 .cxx
 local.properties
 .kotlin/
+# The upload key and its password. Never commit these.
+keystore.properties
+*.jks
+*.keystore

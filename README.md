@@ -78,7 +78,7 @@ Open the project in Android Studio, or:
 ./gradlew :app:assembleDebug
 ```
 
-Reports go to `backrow.reportEmail` in `gradle.properties`. Everyone who reports something sees that address. Release builds fail without one.
+Reports go to `backrow.reportEmail` in `gradle.properties`. Everyone who reports something sees that address. Release builds fail without one, and without an upload key: see [play-store/README.md](play-store/README.md#build-the-release).
 
 ```bash
 ./gradlew :app:testDebugUnitTest

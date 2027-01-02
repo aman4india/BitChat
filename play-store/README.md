@@ -48,6 +48,34 @@ SHOTS=/tmp/shots ./gradlew :app:testDebugUnitTest --tests '*StoreShotsTest'
 
 Copy the pictures used in `source/build.js` to `source/screens`, then run `node play-store/source/build.js`. The name and tagline are at the top of that file.
 
+## Build the release
+
+**Once: make the upload key.** Run this in a folder outside the project, and choose a strong password when asked:
+
+```bash
+keytool -genkeypair -keystore backrow-upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000
+```
+
+`keytool` comes with Android Studio, in its `jbr/bin` folder. Back up the key and the password in a safe place, and never commit or send them to anyone.
+
+Then make a file named `keystore.properties` in the project's main folder. Git ignores it. Use forward slashes in the path, also on Windows:
+
+```properties
+storeFile=/path/to/backrow-upload.jks
+storePassword=your password
+keyAlias=upload
+```
+
+**Every release:** raise `versionCode` in `app/build.gradle.kts`, then:
+
+```bash
+./gradlew :app:bundleRelease
+```
+
+Upload `app/build/outputs/bundle/release/app-release.aab`. Without a key or a report address the build stops and says why.
+
+Keep Play App Signing on, which is the default for new apps. Google then holds the key that signs what people install, and a lost upload key can be replaced through Play Console.
+
 ## Before release
 
 Must do:
@@ -61,8 +89,11 @@ Must do:
 - [ ] Have someone who knows the law read the terms (`ui/terms/Terms.kt`). They name no company, address or governing law yet.
 - [x] Public web pages, also linked in Settings: https://bpsctre.com/apps/backrow/privacy-policy and https://bpsctre.com/apps/backrow/child-safety
 - [ ] Decide whether to keep the "Show me to everyone nearby" switch. It is off by default, but chatting with strangers is what Play's rules on anonymous and random chat are about.
-- [ ] Release signing with Play App Signing, and an app bundle.
-- [ ] Play Console forms: data safety, content rating, target audience, foreground service (with a video).
+- [x] Release signing is set up in the build.
+- [ ] Make the upload key and keep a backup. See "Build the release".
+- [x] Answers for the Play Console forms are drafted in [console-answers.md](console-answers.md).
+- [ ] Check those answers, record the foreground service video and fill in the forms.
+- [ ] Decide whether to stop asking for location on Android 13 and later. It needs a test on real phones.
 - [ ] Test discovery, joining a class by typed code, groups and background mode on real phones in a real classroom.
 
 Then: closed test with 12 testers for 14 days in a row (personal accounts created after 13 November 2023), apply for production, release.

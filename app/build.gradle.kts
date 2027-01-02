@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -8,6 +10,10 @@ plugins {
 
 // Where reports from the app go. Everyone can see it. Set it in gradle.properties.
 val reportEmail = providers.gradleProperty("backrow.reportEmail").getOrElse("").trim()
+
+// The upload key for Google Play. This file stays on your computer. See play-store/README.md.
+val keystoreFile = rootProject.file("keystore.properties")
+val keystore = Properties().apply { if (keystoreFile.isFile) keystoreFile.inputStream().use(::load) }
 
 android {
     namespace = "com.aman4india.backrow"
@@ -25,8 +31,20 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (keystoreFile.isFile) create("release") {
+            fun setting(name: String) = keystore.getProperty(name)?.trim().orEmpty()
+                .ifEmpty { error("$name is missing in keystore.properties.") }
+            storeFile = rootProject.file(setting("storeFile"))
+            storePassword = setting("storePassword")
+            keyAlias = setting("keyAlias")
+            keyPassword = setting("storePassword")
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -50,10 +68,14 @@ android {
     }
 }
 
-// A released app whose reports go nowhere would be worse than none.
+// Stops a release that Play would refuse, or whose reports would go nowhere.
 tasks.matching { it.name == "preReleaseBuild" }.configureEach {
     val email = reportEmail
-    doFirst { check('@' in email) { "Set backrow.reportEmail in gradle.properties before building a release." } }
+    val hasKey = keystoreFile.isFile
+    doFirst {
+        check('@' in email) { "Set backrow.reportEmail in gradle.properties before building a release." }
+        check(hasKey) { "Make an upload key and keystore.properties before building a release. See play-store/README.md." }
+    }
 }
 
 dependencies {
