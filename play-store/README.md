@@ -56,9 +56,10 @@ Must do:
 - [x] Make it a chat for people who know each other: hidden from strangers by default, classes joined by code, no age.
 - [ ] Check the name BackRow in a trademark search. The application id can never change after the first upload.
 - [x] Report a person, message or status from inside the app, and terms of use that people accept first.
-- [ ] Set `backrow.reportEmail` in `gradle.properties`, and read what arrives there. Play expects reports to be acted on.
+- [x] Set the address that reports go to (`backrow.reportEmail` in `gradle.properties`).
+- [ ] Read the reports that arrive there and act on them. Play expects it, and the child safety page promises it.
 - [ ] Have someone who knows the law read the terms (`ui/terms/Terms.kt`). They name no company, address or governing law yet.
-- [ ] Public web pages: privacy policy and child safety standards, with a contact address.
+- [x] Public web pages, also linked in Settings: https://bpsctre.com/apps/backrow/privacy-policy and https://bpsctre.com/apps/backrow/child-safety
 - [ ] Decide whether to keep the "Show me to everyone nearby" switch. It is off by default, but chatting with strangers is what Play's rules on anonymous and random chat are about.
 - [ ] Release signing with Play App Signing, and an app bundle.
 - [ ] Play Console forms: data safety, content rating, target audience, foreground service (with a video).

@@ -13,7 +13,7 @@ An Android app for chatting with your class without internet, and with classmate
 - **Bridging** for texts, without internet. If A can't reach C but B is near both, or walks from one to the other, B's phone carries A's text to C.
 - **Remove and block.** Both are in a chat's menu. Blocked people are listed under People, where you can unblock them.
 - **Report.** Hold a message, use a chat's menu, or tap the flag on a status. Your email app opens with a report for the developer, and you can block the person in the same step. Photos and files are never attached.
-- **Terms of use** come first, with a confirmation that you are 18 or older. They stay readable in Settings.
+- **Terms of use** come first, with a confirmation that you are 18 or older. They stay readable in Settings, next to links to the [privacy policy](https://bpsctre.com/apps/backrow/privacy-policy) and [child safety standards](https://bpsctre.com/apps/backrow/child-safety). Update those pages in the `bpsctre` repository when the app handles data differently.
 - **Background mode.** BackRow stays connected after you close it, shows a permanent "BackRow is on" notification, and starts again with the phone. Turn it off from the notification or in Settings.
 - **Photos, videos, audio and files.**
 - **Group chats.** Members who are away get your messages when they are back in range, or over the internet. A group introduces its members to each other, so they can write to it even if they never met.
@@ -78,7 +78,7 @@ Open the project in Android Studio, or:
 ./gradlew :app:assembleDebug
 ```
 
-Before a release, set `backrow.reportEmail` in `gradle.properties` to the address that should receive reports. Everyone who reports something sees it. Release builds fail without it.
+Reports go to `backrow.reportEmail` in `gradle.properties`. Everyone who reports something sees that address. Release builds fail without one.
 
 ```bash
 ./gradlew :app:testDebugUnitTest

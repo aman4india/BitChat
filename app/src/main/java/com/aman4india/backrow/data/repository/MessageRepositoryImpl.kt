@@ -205,7 +205,7 @@ class MessageRepositoryImpl @Inject constructor(
         val localUserId = userRepository.getLocalUser()?.id ?: return
         val peer = userRepository.findPeer(peerId) ?: return
         userRepository.removePeer(peer.id, groupRepository.getSharedGroups(localUserId, peer.id).isNotEmpty())
-        messageDao.deleteDirectConversation(localUserId, peer.id)
+        mediaStorage.delete(messageDao.deleteDirectConversation(localUserId, peer.id))
         messageDao.cleanOutbox()
         statusRepository.removeFrom(peer.id)
         notificationManager.dismiss(peer.id)
@@ -548,12 +548,11 @@ class MessageRepositoryImpl @Inject constructor(
             P2pPayloadKind.DIRECT_MESSAGE, P2pPayloadKind.GROUP_MESSAGE -> {
                 identify(event.endpointId, payload)
                 val content = payload.content.orEmpty()
-                val stored = if (content.startsWith("data:") && payload.messageType != MessageType.TEXT) {
-                    mediaStorage.importInline(content)?.toString().orEmpty()
+                if (content.startsWith("data:") && payload.messageType != MessageType.TEXT) {
+                    acceptFile(localUserId, payload, mediaStorage.importInline(content)?.toString().orEmpty())
                 } else {
-                    content
+                    acceptMessage(localUserId, payload, content)
                 }
-                acceptMessage(localUserId, payload, stored)
             }
 
             P2pPayloadKind.DIRECT_MEDIA_FILE_META ->
@@ -662,7 +661,13 @@ class MessageRepositoryImpl @Inject constructor(
         val payload = expectedFiles.remove(fileKey(event.endpointId, event.token)) ?: return
         val uri = mediaStorage.importReceived(event.fileUri, payload.fileName) ?: return
         identify(event.endpointId, payload)
-        acceptMessage(localUserId, payload, uri.toString())
+        acceptFile(localUserId, payload, uri.toString())
+    }
+
+    /** A file that comes again, or isn't for us, is not kept. */
+    private suspend fun acceptFile(localUserId: String, payload: P2pPayloadEnvelope, content: String) {
+        acceptMessage(localUserId, payload, content)
+        if (messageDao.getMessage(payload.messageId)?.content != content) mediaStorage.delete(listOf(content))
     }
 
     private fun fileKey(endpointId: String, token: String) = "$endpointId/$token"
@@ -856,7 +861,7 @@ class MessageRepositoryImpl @Inject constructor(
         val localUserId = userRepository.getLocalUser()?.id ?: return
         val group = groupRepository.getGroup(groupId)
         val others = groupRepository.getGroupMemberIds(groupId) - localUserId
-        messageDao.deleteGroupMessages(groupId)
+        mediaStorage.delete(messageDao.deleteGroupConversation(groupId))
         groupRepository.deleteGroup(groupId)
         if (group != null) {
             announceGroup(localUserId, group.copy(updatedAt = maxOf(System.currentTimeMillis(), group.updatedAt + 1)), others, recipients = others)
@@ -1101,7 +1106,7 @@ class MessageRepositoryImpl @Inject constructor(
     override suspend fun deleteDirectConversation(peerId: String) {
         val localUserId = userRepository.getLocalUser()?.id ?: return
         val peer = userRepository.findPeer(peerId)
-        messageDao.deleteDirectConversation(localUserId, peer?.id ?: peerId)
+        mediaStorage.delete(messageDao.deleteDirectConversation(localUserId, peer?.id ?: peerId))
         // Someone in range would be rediscovered at once, and someone with a key can still write to us.
         if (peer != null && peer.endpointId == null && peer.relayKey == null && !peer.isBlocked) userRepository.deletePeer(peer.id)
     }

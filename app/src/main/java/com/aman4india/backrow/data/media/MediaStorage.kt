@@ -46,6 +46,17 @@ class MediaStorage @Inject constructor(@ApplicationContext private val context: 
             ?.let { save(it.inputStream(), "media.$extension") }
     }
 
+    /** Deletes our copies. Other phones choose the content of their messages, so anything outside our folder is left alone. */
+    suspend fun delete(contents: List<String>) = withContext(Dispatchers.IO) {
+        val folder = mediaDir.canonicalFile
+        for (content in contents) {
+            val uri = Uri.parse(content)
+            if (uri.scheme != "file") continue
+            val file = runCatching { File(uri.path.orEmpty()).canonicalFile }.getOrNull() ?: continue
+            if (file.parentFile == folder) file.delete()
+        }
+    }
+
     fun mimeType(uri: Uri): String {
         val extension = uri.lastPathSegment.orEmpty().substringAfterLast('.', "").lowercase()
         return MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "application/octet-stream"

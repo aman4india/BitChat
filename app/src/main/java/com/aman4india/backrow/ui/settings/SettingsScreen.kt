@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -32,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -73,10 +75,27 @@ fun SettingsScreen(
             ProfileFields(state, remember(viewModel) { viewModel.actions() }, saveLabel = "Save profile")
             InternetDelivery(internet, internetViewModel::setEnabled)
             RunInBackground(background, isBatteryRestricted(), backgroundViewModel::setEnabled)
-            TextButton(onClick = onOpenTerms, modifier = Modifier.padding(start = 8.dp, bottom = 24.dp)) { Text("Terms of use") }
+            LegalLinks(onOpenTerms)
         }
     }
 }
+
+@Composable
+internal fun LegalLinks(onOpenTerms: () -> Unit) {
+    val context = LocalContext.current
+    val browser = LocalUriHandler.current
+    fun open(page: String) {
+        runCatching { browser.openUri("$WEBSITE/$page") }
+            .onFailure { Toast.makeText(context, "No browser found. The page is at $WEBSITE/$page", Toast.LENGTH_LONG).show() }
+    }
+    Column(Modifier.padding(start = 8.dp, bottom = 24.dp)) {
+        TextButton(onClick = onOpenTerms) { Text("Terms of use") }
+        TextButton(onClick = { open("privacy-policy") }) { Text("Privacy policy") }
+        TextButton(onClick = { open("child-safety") }) { Text("Child safety") }
+    }
+}
+
+private const val WEBSITE = "https://bpsctre.com/apps/backrow"
 
 /** Takes effect at once, unlike the profile above it, which has its own save button. */
 @Composable

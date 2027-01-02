@@ -688,7 +688,7 @@ private fun DeleteDialog(conversations: List<ConversationItem>, onConfirm: () ->
         title = { Text("Delete $subject?") },
         text = {
             Text(
-                "Messages are removed from this phone only and can't be restored." +
+                "Messages, photos and files are removed from this phone only and can't be restored." +
                     if (hasGroup) " You'll also leave any selected group." else ""
             )
         },

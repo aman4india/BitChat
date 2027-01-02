@@ -12,6 +12,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -178,6 +179,41 @@ class TwoPhonesTest {
         val received = eventually("file") { priya.chatWith(aman) }.single()
         assertEquals("notes.txt", MediaStorage.originalName(received.content))
         assertEquals(100_000, File(Uri.parse(received.content).path!!).length())
+    }
+
+    @Test
+    fun `deleting a chat deletes its files, and nothing else`() = runBlocking<Unit> {
+        val aman = phone("Aman")
+        val priya = phone("Priya")
+        meet(aman, priya)
+        val cache = ApplicationProvider.getApplicationContext<Application>().cacheDir
+        val original = File(cache, "notes.txt").apply { writeText("notes") }
+        fun file(content: String) = File(Uri.parse(content).path!!)
+        suspend fun sendFile(send: suspend (String) -> Unit) =
+            aman.media.import(Uri.fromFile(original))!!.toString().also { send(it) }
+
+        val groupId = aman.messages.createGroup("Trek", setOf(priya.id))!!
+        eventually("group appears") { priya.groups.getGroup(groupId) }
+        val sent = sendFile { aman.messages.sendDirect(priya.id, it, MessageType.FILE) }
+        val sentToGroup = sendFile { aman.messages.sendToGroup(groupId, it, MessageType.FILE) }
+        val received = eventually("file") { priya.chatWith(aman) }.single().content
+        val receivedInGroup = eventually("group file") { priya.groupChat(groupId) }.single().content
+        // Another phone could name any file in a message.
+        aman.media.delete(listOf(Uri.fromFile(original).toString(), "file:///", "", "https://example.com/a", "$sent/../../notes"))
+        assertTrue(original.exists() && file(sent).exists())
+
+        aman.messages.deleteDirectConversation(priya.id)
+        assertFalse(file(sent).exists())
+        assertTrue(file(sentToGroup).exists())
+        assertTrue(file(received).exists())
+
+        priya.messages.removePerson(aman.id)
+        assertFalse(file(received).exists())
+        assertTrue(file(receivedInGroup).exists())
+
+        aman.messages.leaveGroup(groupId)
+        assertFalse(file(sentToGroup).exists())
+        assertTrue(original.exists())
     }
 
     @Test

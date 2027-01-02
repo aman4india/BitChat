@@ -64,6 +64,10 @@ import com.aman4india.backrow.ui.settings.InternetDelivery
 import com.aman4india.backrow.ui.settings.RunInBackground
 import com.aman4india.backrow.ui.report.ReportContent
 import com.aman4india.backrow.ui.report.ReportTarget
+import com.aman4india.backrow.ui.settings.LegalLinks
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import com.aman4india.backrow.ui.status.StatusContent
 import com.aman4india.backrow.ui.terms.TermsScreen
 import androidx.compose.material3.Surface
@@ -508,6 +512,18 @@ class ScreensTest {
         settle(900)
         compose.onNodeWithContentDescription("Report status").performClick()
         assertEquals(ReportTarget("p1", "Priya", "status", "Buy my coins", now), reported)
+    }
+
+    @Test
+    fun `settings link to the terms, privacy policy and child safety page`() {
+        val opened = mutableListOf<String>()
+        val browser = object : UriHandler {
+            override fun openUri(uri: String) { opened += uri }
+        }
+        show { CompositionLocalProvider(LocalUriHandler provides browser) { LegalLinks { opened += "terms" } } }
+        for (link in listOf("Terms of use", "Privacy policy", "Child safety")) compose.onNodeWithText(link).performClick()
+        val site = "https://bpsctre.com/apps/backrow"
+        assertEquals(listOf("terms", "$site/privacy-policy", "$site/child-safety"), opened)
     }
 
     @Test

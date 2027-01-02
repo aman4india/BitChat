@@ -140,9 +140,25 @@ interface MessageDao {
     @Query("UPDATE messages SET deliveryStatus = 'READ' WHERE groupId = :groupId AND senderId != :userId AND deliveryStatus != 'READ'")
     suspend fun markGroupRead(userId: String, groupId: String)
 
+    @Query("SELECT content FROM messages WHERE messageType != 'TEXT' AND groupId IS NULL AND ((senderId = :userId AND receiverId = :peerId) OR (senderId = :peerId AND receiverId = :userId))")
+    suspend fun getDirectFiles(userId: String, peerId: String): List<String>
+
     @Query("DELETE FROM messages WHERE groupId IS NULL AND ((senderId = :userId AND receiverId = :peerId) OR (senderId = :peerId AND receiverId = :userId))")
-    suspend fun deleteDirectConversation(userId: String, peerId: String)
+    suspend fun deleteDirectMessages(userId: String, peerId: String)
+
+    /** Returns the files that were in the chat, which have to be deleted too. */
+    @Transaction
+    suspend fun deleteDirectConversation(userId: String, peerId: String): List<String> =
+        getDirectFiles(userId, peerId).also { deleteDirectMessages(userId, peerId) }
+
+    @Query("SELECT content FROM messages WHERE messageType != 'TEXT' AND groupId = :groupId")
+    suspend fun getGroupFiles(groupId: String): List<String>
 
     @Query("DELETE FROM messages WHERE groupId = :groupId")
     suspend fun deleteGroupMessages(groupId: String)
+
+    /** Returns the files that were in the chat, which have to be deleted too. */
+    @Transaction
+    suspend fun deleteGroupConversation(groupId: String): List<String> =
+        getGroupFiles(groupId).also { deleteGroupMessages(groupId) }
 }
